@@ -243,7 +243,7 @@ class Image2D
 	}
 
 
-	Color GetColorAtPixel(const int x, const int y) const
+	__inline Color GetColorAtPixel(const int x, const int y) const
 	{
 		int index = (x + this->Width * y) * 3;
 

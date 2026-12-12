@@ -170,6 +170,7 @@ namespace TerraPGE::Renderer
 		__inline void TransformToWorld(TransformedVertexBuffer& Buffer, const Matrix& Model)
 		{
 			Buffer.TransformGeometry(Model);
+			Buffer.CopyVertsToWorldSpace();
 		}
 
 
@@ -272,7 +273,7 @@ namespace TerraPGE::Renderer
 	}
 	*/
 
-
+	/*
 	std::vector<Triangle> ClippingClipSpace(const Triangle* Tri, TransformedVertexBuffer &Source)
 	{
 		std::vector<Triangle> Tris;
@@ -310,66 +311,149 @@ namespace TerraPGE::Renderer
 
 		return Tris;
 	}
+	*/
 
-
-	std::vector<Triangle> ClipAllTriangles(const std::vector<Triangle>& SourceTriangles, TransformedVertexBuffer& Source)
+	std::vector<Triangle> ClipAllTriangles(
+		const std::vector<Triangle>& SourceTriangles,
+		TransformedVertexBuffer& Source)
 	{
 		std::vector<Triangle> Tris;
-		std::vector<Triangle> Next;
 
 		Tris.reserve(SourceTriangles.size());
 
-		Vec4 Planes[6] =
+		const Vec4 Planes[6] =
 		{
 			{  0,  0,  1,  0 }, // z >= 0
 			{  1,  0,  0,  1 }, // x >= -w
-			{ -1,  0,  0,  1 }, // x <=  w
+			{ -1,  0,  0,  1 }, // x <= w
 			{  0,  1,  0,  1 }, // y >= -w
-			{  0, -1,  0,  1 }, // y <=  w
-			{  0,  0, -1,  1 }  // z <=  w
+			{  0, -1,  0,  1 }, // y <= w
+			{  0,  0, -1,  1 }  // z <= w
 		};
 
 		for (const Triangle& Tri : SourceTriangles)
 		{
-			Tris.push_back(Tri);
-		}
-
-		for (int PlaneIndex = 0; PlaneIndex < 6; PlaneIndex++)
-		{
-			Next.clear();
-
-			// A triangle can become two triangles per clipping plane.
-			Next.reserve(Tris.size() * 2);
-
-			for (const Triangle& Tri : Tris)
+			// Load the original triangle's vertex attributes.
+			Triangle::ClipVertex BufferA[9] =
 			{
-				Triangle Out1;
-				Triangle Out2;
+				{
+					Source.GetVertex(Tri.V1),
+					Source.GetNormal(Tri.N1),
+					Source.GetTextureCoord(Tri.T1),
+					Source.GetWorldVertex(Tri.V1)
+				},
+				{
+					Source.GetVertex(Tri.V2),
+					Source.GetNormal(Tri.N2),
+					Source.GetTextureCoord(Tri.T2),
+					Source.GetWorldVertex(Tri.V2)
+				},
+				{
+					Source.GetVertex(Tri.V3),
+					Source.GetNormal(Tri.N3),
+					Source.GetTextureCoord(Tri.T3),
+					Source.GetWorldVertex(Tri.V3)
+				}
+			};
 
-				const int Count = Tri.ClipAgainstPlane(
+			Triangle::ClipVertex BufferB[9];
+
+			Triangle::ClipVertex* Input = BufferA;
+			Triangle::ClipVertex* Output = BufferB;
+
+			int VertexCount = 3;
+
+			// Clip against all six frustum planes.
+			for (int PlaneIndex = 0; PlaneIndex < 6; PlaneIndex++)
+			{
+				VertexCount = Triangle::ClipAgainstPlane(
 					Planes[PlaneIndex],
-					Source,
-					Out1,
-					Out2,
-					DebugClip
+					Input,
+					VertexCount,
+					Output
 				);
 
-				if (Count >= 1)
-					Next.push_back(Out1);
+				if (VertexCount == 0)
+					break;
 
-				if (Count == 2)
-					Next.push_back(Out2);
+				// Swap input and output buffers.
+				std::swap(Input, Output);
 			}
 
-			Tris.swap(Next);
+			if (VertexCount < 3)
+				continue;
 
-			if (Tris.empty())
-				break;
+			// Append only vertices belonging to surviving polygons.
+			std::vector<uint32_t> PositionIndices;
+			std::vector<uint32_t> NormalIndices;
+			std::vector<uint32_t> TextureIndices;
+
+			PositionIndices.reserve(VertexCount);
+			NormalIndices.reserve(VertexCount);
+			TextureIndices.reserve(VertexCount);
+
+			for (int i = 0; i < VertexCount; i++)
+			{
+				const Triangle::ClipVertex& Vertex = Input[i];
+
+				const uint32_t PositionIndex =
+					static_cast<uint32_t>(Source.Vertices.size() / 4);
+
+				Source.Vertices.push_back(Vertex.Position.x);
+				Source.Vertices.push_back(Vertex.Position.y);
+				Source.Vertices.push_back(Vertex.Position.z);
+				Source.Vertices.push_back(Vertex.Position.w);
+
+				Source.WorldSpaceVerts.push_back(Vertex.WorldPosition.x);
+				Source.WorldSpaceVerts.push_back(Vertex.WorldPosition.y);
+				Source.WorldSpaceVerts.push_back(Vertex.WorldPosition.z);
+				Source.WorldSpaceVerts.push_back(Vertex.WorldPosition.w);
+
+				const uint32_t NormalIndex =
+					static_cast<uint32_t>(Source.VertexNormals.size() / 3);
+
+				Source.VertexNormals.push_back(Vertex.Normal.x);
+				Source.VertexNormals.push_back(Vertex.Normal.y);
+				Source.VertexNormals.push_back(Vertex.Normal.z);
+
+				const uint32_t TextureIndex =
+					static_cast<uint32_t>(Source.TexCoords.size() / 3);
+
+				Source.TexCoords.push_back(Vertex.TexCoord.u);
+				Source.TexCoords.push_back(Vertex.TexCoord.v);
+				Source.TexCoords.push_back(Vertex.TexCoord.w);
+
+				PositionIndices.push_back(PositionIndex);
+				NormalIndices.push_back(NormalIndex);
+				TextureIndices.push_back(TextureIndex);
+			}
+
+			// Triangulate the surviving polygon using a triangle fan.
+			for (int i = 1; i < VertexCount - 1; i++)
+			{
+				Triangle OutputTriangle = Tri;
+
+				OutputTriangle.V1 = PositionIndices[0];
+				OutputTriangle.V2 = PositionIndices[i];
+				OutputTriangle.V3 = PositionIndices[i + 1];
+
+				OutputTriangle.N1 = NormalIndices[0];
+				OutputTriangle.N2 = NormalIndices[i];
+				OutputTriangle.N3 = NormalIndices[i + 1];
+
+				OutputTriangle.T1 = TextureIndices[0];
+				OutputTriangle.T2 = TextureIndices[i];
+				OutputTriangle.T3 = TextureIndices[i + 1];
+
+				if (DebugClip)
+					OutputTriangle.Color = Vec3(0, 255, 0);
+
+				Tris.push_back(OutputTriangle);
+			}
 		}
 
 		return Tris;
 	}
-
 
 
 	std::vector<Triangle> VertexShader(TransformedVertexBuffer& VertexData, Camera* Cam, Renderable* Object)
@@ -437,7 +521,7 @@ namespace TerraPGE::Renderer
 		Vec3* FragNormal = GlobalArgs->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_NORMAL_);
 		Vec2* PixelCoords = GlobalArgs->GetVaryingAsPtr<Vec2>(TPGE_SHDR_PIXEL_COORDS_);
 		bool* IsInShdow = GlobalArgs->GetVaryingAsPtr(TPGE_SHDR_IS_IN_SHADOW_);
-		Material* RenderMaterial = GlobalArgs->GetVaryingAsPtr(TPGE_SHDR_MATERIAL_);
+		const Material* RenderMaterial = GlobalArgs->GetUniformAsPtr(TPGE_SHDR_MATERIAL_);
 
 		const TransformedVertexBuffer* Input = GlobalArgs->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 

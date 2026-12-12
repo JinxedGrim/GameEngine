@@ -455,9 +455,9 @@ struct TransformedVertexBuffer
 
 		return
 		{
-			Vertices[offset],
-			Vertices[offset + 1],
-			Vertices[offset + 2],
+			VertexNormals[offset],
+			VertexNormals[offset + 1],
+			VertexNormals[offset + 2],
 		};
 	}
 
@@ -1837,174 +1837,56 @@ struct Triangle
 	}
 
 
-	int ClipAgainstPlane(const Vec4& Plane, TransformedVertexBuffer& Source, Triangle& Out1, Triangle& Out2, bool DebugClip = false) const
+	struct ClipVertex
 	{
-		struct ClipVertex
-		{
-			uint32_t PositionIndex;
-			uint32_t NormalIndex;
-			uint32_t TextureIndex;
-		};
+		Vec4 Position;
+		Vec3 Normal;
+		TextureCoords TexCoord;
+		Vec4 WorldPosition;
+	};
 
-		ClipVertex Input[3] =
-		{
-			{ V1, N1, T1 },
-			{ V2, N2, T2 },
-			{ V3, N3, T3 }
-		};
-
-		float Distances[3];
-		bool Inside[3];
-
-		int InsideCount = 0;
-
-		// Classify vertices against the plane.
-		for (int i = 0; i < 3; i++)
-		{
-			Vec4 Position = Source.GetVertex(Input[i].PositionIndex);
-
-			Distances[i] = Plane.Dot(Position);
-			Inside[i] = Distances[i] >= 0.0f;
-
-			if (Inside[i])
-				InsideCount++;
-		}
-
-		if (InsideCount == 0)
-			return 0;
-
-		if (InsideCount == 3)
-		{
-			Out1 = *this;
-			return 1;
-		}
-
-		// Append a newly generated vertex and its attributes.
-		auto AppendVertex = [&](const ClipVertex& A, const ClipVertex& B, float T) -> ClipVertex
-		{
-			Vec4 PositionA = Source.GetVertex(A.PositionIndex);
-			Vec4 PositionB = Source.GetVertex(B.PositionIndex);
-
-			Vec3 NormalA = Source.GetNormal(A.NormalIndex);
-			Vec3 NormalB = Source.GetNormal(B.NormalIndex);
-
-			TextureCoords TextureA = Source.GetTextureCoord(A.TextureIndex);
-			TextureCoords TextureB = Source.GetTextureCoord(B.TextureIndex);
-
-			Vec4 NewPosition = PositionA + (PositionB - PositionA) * T;
-			Vec3 NewNormal = NormalA + (NormalB - NormalA) * T;
-			TextureCoords NewTexture = TextureA.Lerp(TextureB, T);
-
-			// Append position.
-			uint32_t NewPositionIndex =
-				static_cast<uint32_t>(Source.Vertices.size() / 4);
-
-			Source.Vertices.push_back(NewPosition.x);
-			Source.Vertices.push_back(NewPosition.y);
-			Source.Vertices.push_back(NewPosition.z);
-			Source.Vertices.push_back(NewPosition.w);
-
-			// Append normal.
-			uint32_t NewNormalIndex =
-				static_cast<uint32_t>(Source.VertexNormals.size() / 3);
-
-			Source.VertexNormals.push_back(NewNormal.x);
-			Source.VertexNormals.push_back(NewNormal.y);
-			Source.VertexNormals.push_back(NewNormal.z);
-
-			// Append texture coordinates.
-			uint32_t NewTextureIndex =
-				static_cast<uint32_t>(Source.TexCoords.size() / 3);
-
-			Source.TexCoords.push_back(NewTexture.u);
-			Source.TexCoords.push_back(NewTexture.v);
-			Source.TexCoords.push_back(NewTexture.w);
-
-			return
-			{
-				NewPositionIndex,
-				NewNormalIndex,
-				NewTextureIndex
-			};
-		};
-
-		// Generate the clipped polygon.
-		ClipVertex Output[4];
+	static int ClipAgainstPlane(
+		const Vec4& Plane,
+		const ClipVertex* Input,
+		int InputCount,
+		ClipVertex* Output)
+	{
 		int OutputCount = 0;
 
-		for (int i = 0; i < 3; i++)
+		for (int i = 0; i < InputCount; i++)
 		{
-			const int j = (i + 1) % 3;
+			const int j = (i + 1) % InputCount;
 
-			if (Inside[i])
+			const float DistanceA = Plane.Dot(Input[i].Position);
+			const float DistanceB = Plane.Dot(Input[j].Position);
+
+			const bool InsideA = DistanceA >= 0.0f;
+			const bool InsideB = DistanceB >= 0.0f;
+
+			if (InsideA)
 			{
 				Output[OutputCount++] = Input[i];
 			}
 
-			if (Inside[i] != Inside[j])
+			if (InsideA != InsideB)
 			{
-				const float T =
-					Distances[i] / (Distances[i] - Distances[j]);
+				const float T = DistanceA / (DistanceA - DistanceB);
 
-				Output[OutputCount++] = AppendVertex(Input[i], Input[j], T);
+				ClipVertex NewVertex =
+				{
+					Input[i].Position + (Input[j].Position - Input[i].Position) * T,
+					Input[i].Normal + (Input[j].Normal - Input[i].Normal) * T,
+					Input[i].TexCoord.Lerp(Input[j].TexCoord, T),
+					Input[i].WorldPosition + (Input[j].WorldPosition - Input[i].WorldPosition) * T
+				};
+
+				Output[OutputCount++] = NewVertex;
 			}
 		}
 
-		// Assign the generated indices to an output triangle.
-		auto SetTriangle = [](Triangle& OutputTriangle,
-			const ClipVertex& A,
-			const ClipVertex& B,
-			const ClipVertex& C)
-		{
-			OutputTriangle.V1 = A.PositionIndex;
-			OutputTriangle.V2 = B.PositionIndex;
-			OutputTriangle.V3 = C.PositionIndex;
-
-			OutputTriangle.N1 = A.NormalIndex;
-			OutputTriangle.N2 = B.NormalIndex;
-			OutputTriangle.N3 = C.NormalIndex;
-
-			OutputTriangle.T1 = A.TextureIndex;
-			OutputTriangle.T2 = B.TextureIndex;
-			OutputTriangle.T3 = C.TextureIndex;
-		};
-
-		if (OutputCount == 3)
-		{
-			Out1 = *this;
-
-			SetTriangle(Out1, Output[0], Output[1], Output[2]);
-
-			if (DebugClip)
-				Out1.Color = Vec3(0, 255, 0);
-
-			return 1;
-		}
-
-		if (OutputCount == 4)
-		{
-			Out1 = *this;
-			Out2 = *this;
-
-			// First triangle.
-			SetTriangle(Out1, Output[0], Output[1], Output[2]);
-
-			// Second triangle.
-			SetTriangle(Out2, Output[0], Output[2], Output[3]);
-
-			if (DebugClip)
-			{
-				Out1.Color = Vec3(255, 0, 0);
-				Out2.Color = Vec3(0, 0, 255);
-			}
-
-			return 2;
-		}
-
-		return 0;
+		return OutputCount;
 	}
 };
-
 
 struct TriangleGeometry
 {
