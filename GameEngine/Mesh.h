@@ -17,6 +17,763 @@ struct Vertex
 
 
 
+struct TransformedVertexBuffer
+{
+	std::vector<float> Vertices;
+	std::vector<float> VertexNormals;
+	std::vector<float> TexCoords;
+	std::vector<float> ReciprocalW;
+
+
+	__inline const  Vec4& GetVertex(const size_t& index) const
+	{
+		size_t offset = index * 4;
+
+		return
+		{
+			Vertices[offset],
+			Vertices[offset + 1],
+			Vertices[offset + 2],
+			Vertices[offset + 3],
+		};
+	}
+
+
+	__inline const  Vec4& GetNormal(const size_t& index) const
+	{
+		size_t offset = index * 4;
+
+		return
+		{
+			Vertices[offset],
+			Vertices[offset + 1],
+			Vertices[offset + 2],
+			Vertices[offset + 3],
+		};
+	}
+
+
+	__inline const  TextureCoords& GetTextureCoord(const size_t& index) const
+	{
+		size_t offset = index * 3;
+
+		return
+		{
+			TexCoords[offset],
+			TexCoords[offset + 1],
+			TexCoords[offset + 2],
+		};
+	}
+
+
+	TransformedVertexBuffer Copy() const
+	{
+		return *this;
+	}
+
+
+	void ScaleGeometry(const Vec3& factor)
+	{
+		for (size_t i = 0; i < Vertices.size(); i += 4)
+		{
+			Vertices[i] *= factor.x;
+			Vertices[i + 1] *= factor.y;
+			Vertices[i + 2] *= factor.z;
+		}
+	}
+
+
+	void ScaleGeometrySSE(const Vec3& factor)
+	{
+		const __m128 scale = _mm_setr_ps(
+			factor.x, factor.y, factor.z, 1.0f);
+
+		size_t i = 0;
+		const size_t n = Vertices.size();
+		float* p = Vertices.data();
+
+		for (; i + 4 <= n; i += 4)
+		{
+			_mm_storeu_ps(p + i,
+				_mm_mul_ps(_mm_loadu_ps(p + i), scale));
+		}
+
+		for (; i < Vertices.size(); i++)
+		{
+			const size_t offset = i * 4;
+
+			p[offset] *= factor.x;
+			p[offset + 1] *= factor.y;
+			p[offset + 2] *= factor.z;
+		}
+	}
+
+
+	void ApplyPerspectiveDivide()
+	{
+		const size_t VertexCount = Vertices.size() / 4;
+
+		ReciprocalW.resize(VertexCount);
+
+		float* p = Vertices.data();
+
+		for (size_t i = 0; i < VertexCount; i++)
+		{
+			const size_t Offset = i * 4;
+			const float W = p[Offset + 3];
+
+			ReciprocalW[i] = 1.0f / W;
+
+			p[Offset] *= ReciprocalW[i];
+			p[Offset + 1] *= ReciprocalW[i];
+			p[Offset + 2] *= ReciprocalW[i];
+			p[Offset + 3] = 1.0f;
+		}
+	}
+
+
+	void ApplyPerspectiveDivideSSE()
+	{
+		const size_t VertexCount = Vertices.size() / 4;
+
+		ReciprocalW.resize(VertexCount);
+
+		float* p = Vertices.data();
+
+		size_t i = 0;
+
+		for (; i < VertexCount; i++)
+		{
+			const size_t Offset = i * 4;
+
+			const __m128 Vertex = _mm_loadu_ps(p + Offset);
+			const __m128 W = _mm_shuffle_ps(
+				Vertex, Vertex, _MM_SHUFFLE(3, 3, 3, 3));
+
+			const __m128 InverseW = _mm_div_ps(
+				_mm_set1_ps(1.0f), W);
+
+			// Store the reciprocal W value.
+			ReciprocalW[i] = _mm_cvtss_f32(InverseW);
+
+			__m128 Result = _mm_mul_ps(Vertex, InverseW);
+
+			Result = _mm_blend_ps(
+				Result,
+				_mm_setr_ps(0.0f, 0.0f, 0.0f, 1.0f),
+				0b1000);
+
+			_mm_storeu_ps(p + Offset, Result);
+		}
+	}
+
+
+	void ApplyPerspectiveDivideAVX()
+	{
+		const size_t VertexCount = Vertices.size() / 4;
+
+		ReciprocalW.resize(VertexCount);
+
+		float* p = Vertices.data();
+
+		size_t i = 0;
+
+		for (; i + 2 <= VertexCount; i += 2)
+		{
+			const size_t Offset = i * 4;
+
+			const __m256 VerticesPair = _mm256_loadu_ps(p + Offset);
+
+			const __m128 Low = _mm256_castps256_ps128(VerticesPair);
+			const __m128 High = _mm256_extractf128_ps(VerticesPair, 1);
+
+			const __m128 LowW = _mm_shuffle_ps(
+				Low, Low, _MM_SHUFFLE(3, 3, 3, 3));
+
+			const __m128 HighW = _mm_shuffle_ps(
+				High, High, _MM_SHUFFLE(3, 3, 3, 3));
+
+			const __m128 LowInverseW = _mm_div_ps(
+				_mm_set1_ps(1.0f), LowW);
+
+			const __m128 HighInverseW = _mm_div_ps(
+				_mm_set1_ps(1.0f), HighW);
+
+			ReciprocalW[i] = _mm_cvtss_f32(LowInverseW);
+			ReciprocalW[i + 1] = _mm_cvtss_f32(HighInverseW);
+
+			const __m256 InverseW = _mm256_insertf128_ps(
+				_mm256_castps128_ps256(LowInverseW),
+				HighInverseW,
+				1);
+
+			__m256 Result = _mm256_mul_ps(VerticesPair, InverseW);
+
+			const __m256 HomogeneousW = _mm256_setr_ps(
+				0.0f, 0.0f, 0.0f, 1.0f,
+				0.0f, 0.0f, 0.0f, 1.0f);
+
+			const __m256 Mask = _mm256_setr_ps(
+				-1.0f, -1.0f, -1.0f, 0.0f,
+				-1.0f, -1.0f, -1.0f, 0.0f);
+
+			Result = _mm256_blendv_ps(Result, HomogeneousW, Mask);
+
+			_mm256_storeu_ps(p + Offset, Result);
+		}
+
+		for (; i < VertexCount; i++)
+		{
+			const size_t Offset = i * 4;
+			const float W = p[Offset + 3];
+
+			ReciprocalW[i] = 1.0f / W;
+
+			p[Offset] *= ReciprocalW[i];
+			p[Offset + 1] *= ReciprocalW[i];
+			p[Offset + 2] *= ReciprocalW[i];
+			p[Offset + 3] = 1.0f;
+		}
+	}
+
+
+	void ScaleGeometryAVX(const Vec3& factor)
+	{
+		const __m256 scale = _mm256_setr_ps(
+			factor.x, factor.y, factor.z, 1.0f,
+			factor.x, factor.y, factor.z, 1.0f);
+
+		size_t i = 0;
+		const size_t n = Vertices.size();
+		float* p = Vertices.data();
+
+		for (; i + 8 <= n; i += 8)
+		{
+			_mm256_storeu_ps(p + i,
+				_mm256_mul_ps(_mm256_loadu_ps(p + i), scale));
+		}
+
+		// Scalar cleanup
+		for (; i < Vertices.size(); i++)
+		{
+			const size_t offset = i * 4;
+
+			p[offset] *= factor.x;
+			p[offset + 1] *= factor.y;
+			p[offset + 2] *= factor.z;
+		}
+	}
+
+
+	void TranslateGeometry(const Vec3& offset)
+	{
+		for (size_t i = 0; i < Vertices.size(); i += 4)
+		{
+			Vertices[i] += offset.x;
+			Vertices[i + 1] += offset.y;
+			Vertices[i + 2] += offset.z;
+		}
+	}
+
+
+	void TranslateGeometrySSE(const Vec3& offset)
+	{
+		const __m128 translation = _mm_setr_ps(
+			offset.x, offset.y, offset.z, 0.0f);
+
+		size_t i = 0;
+		const size_t n = Vertices.size();
+		float* p = Vertices.data();
+
+		for (; i + 4 <= n; i += 4)
+		{
+			_mm_storeu_ps(p + i,
+				_mm_add_ps(_mm_loadu_ps(p + i), translation));
+		}
+
+		for (; i < Vertices.size(); i++)
+		{
+			const size_t vertexOffset = i * 4;
+
+			p[vertexOffset] += offset.x;
+			p[vertexOffset + 1] += offset.y;
+			p[vertexOffset + 2] += offset.z;
+		}
+	}
+
+
+	void TranslateGeometryAVX(const Vec3& offset)
+	{
+		const __m256 translation = _mm256_setr_ps(
+			offset.x, offset.y, offset.z, 0.0f,
+			offset.x, offset.y, offset.z, 0.0f);
+
+		size_t i = 0;
+		const size_t n = Vertices.size();
+		float* p = Vertices.data();
+
+		for (; i + 8 <= n; i += 8)
+		{
+			_mm256_storeu_ps(p + i,
+				_mm256_add_ps(_mm256_loadu_ps(p + i), translation));
+		}
+
+		for (; i < Vertices.size(); i++)
+		{
+			const size_t vertexOffset = i * 4;
+
+			p[vertexOffset] += offset.x;
+			p[vertexOffset + 1] += offset.y;
+			p[vertexOffset + 2] += offset.z;
+		}
+	}
+
+
+	void TransformGeometryAVX(const Matrix& matrix)
+	{
+		const __m256 row0 = _mm256_setr_ps(
+			matrix._matrix[0][0], matrix._matrix[0][1],
+			matrix._matrix[0][2], matrix._matrix[0][3],
+			matrix._matrix[0][0], matrix._matrix[0][1],
+			matrix._matrix[0][2], matrix._matrix[0][3]);
+
+		const __m256 row1 = _mm256_setr_ps(
+			matrix._matrix[1][0], matrix._matrix[1][1],
+			matrix._matrix[1][2], matrix._matrix[1][3],
+			matrix._matrix[1][0], matrix._matrix[1][1],
+			matrix._matrix[1][2], matrix._matrix[1][3]);
+
+		const __m256 row2 = _mm256_setr_ps(
+			matrix._matrix[2][0], matrix._matrix[2][1],
+			matrix._matrix[2][2], matrix._matrix[2][3],
+			matrix._matrix[2][0], matrix._matrix[2][1],
+			matrix._matrix[2][2], matrix._matrix[2][3]);
+
+		const __m256 row3 = _mm256_setr_ps(
+			matrix._matrix[3][0], matrix._matrix[3][1],
+			matrix._matrix[3][2], matrix._matrix[3][3],
+			matrix._matrix[3][0], matrix._matrix[3][1],
+			matrix._matrix[3][2], matrix._matrix[3][3]);
+
+		float* p = Vertices.data();
+		const size_t n = Vertices.size();
+
+		size_t i = 0;
+
+		for (; i + 8 <= n; i += 8)
+		{
+			const __m256 x = _mm256_setr_ps(
+				p[i], p[i], p[i], p[i],
+				p[i + 4], p[i + 4], p[i + 4], p[i + 4]);
+
+			const __m256 y = _mm256_setr_ps(
+				p[i + 1], p[i + 1], p[i + 1], p[i + 1],
+				p[i + 5], p[i + 5], p[i + 5], p[i + 5]);
+
+			const __m256 z = _mm256_setr_ps(
+				p[i + 2], p[i + 2], p[i + 2], p[i + 2],
+				p[i + 6], p[i + 6], p[i + 6], p[i + 6]);
+
+			const __m256 w = _mm256_setr_ps(
+				p[i + 3], p[i + 3], p[i + 3], p[i + 3],
+				p[i + 7], p[i + 7], p[i + 7], p[i + 7]);
+
+			__m256 result = _mm256_mul_ps(x, row0);
+			result = _mm256_add_ps(result, _mm256_mul_ps(y, row1));
+			result = _mm256_add_ps(result, _mm256_mul_ps(z, row2));
+			result = _mm256_add_ps(result, _mm256_mul_ps(w, row3));
+
+			_mm256_storeu_ps(p + i, result);
+		}
+
+		for (; i < n; i += 4)
+		{
+			const float x = p[i];
+			const float y = p[i + 1];
+			const float z = p[i + 2];
+			const float w = p[i + 3];
+
+			for (int column = 0; column < 4; column++)
+			{
+				p[i + column] =
+					x * matrix._matrix[0][column] +
+					y * matrix._matrix[1][column] +
+					z * matrix._matrix[2][column] +
+					w * matrix._matrix[3][column];
+			}
+		}
+	}
+
+
+	void TransformGeometrySSE(const Matrix& matrix)
+	{
+		const __m128 row0 = _mm_loadu_ps(matrix._matrix[0]);
+		const __m128 row1 = _mm_loadu_ps(matrix._matrix[1]);
+		const __m128 row2 = _mm_loadu_ps(matrix._matrix[2]);
+		const __m128 row3 = _mm_loadu_ps(matrix._matrix[3]);
+
+		float* p = Vertices.data();
+		const size_t n = Vertices.size();
+		size_t i = 0;
+		for (; i + 4 <= n; i += 4)
+		{
+			const __m128 vertex = _mm_loadu_ps(p + i);
+
+			const __m128 x = _mm_set1_ps(p[i]);
+			const __m128 y = _mm_set1_ps(p[i + 1]);
+			const __m128 z = _mm_set1_ps(p[i + 2]);
+			const __m128 w = _mm_set1_ps(p[i + 3]);
+
+			__m128 result = _mm_mul_ps(x, row0);
+			result = _mm_add_ps(result, _mm_mul_ps(y, row1));
+			result = _mm_add_ps(result, _mm_mul_ps(z, row2));
+			result = _mm_add_ps(result, _mm_mul_ps(w, row3));
+
+			_mm_storeu_ps(p + i, result);
+		}
+
+		for (; i < Vertices.size(); i++)
+		{
+			const size_t offset = i * 4;
+
+			const float x = p[offset];
+			const float y = p[offset + 1];
+			const float z = p[offset + 2];
+			const float w = p[offset + 3];
+
+			for (int column = 0; column < 4; column++)
+			{
+				p[offset + column] =
+					x * matrix._matrix[0][column] +
+					y * matrix._matrix[1][column] +
+					z * matrix._matrix[2][column] +
+					w * matrix._matrix[3][column];
+			}
+		}
+	}
+
+
+	void TransformGeometry(const Matrix& matrix)
+	{
+		float* p = Vertices.data();
+		const size_t n = Vertices.size();
+
+		for (size_t i = 0; i < n; i += 4)
+		{
+			const float x = p[i];
+			const float y = p[i + 1];
+			const float z = p[i + 2];
+			const float w = p[i + 3];
+
+			p[i] =
+				x * matrix._matrix[0][0] +
+				y * matrix._matrix[1][0] +
+				z * matrix._matrix[2][0] +
+				w * matrix._matrix[3][0];
+
+			p[i + 1] =
+				x * matrix._matrix[0][1] +
+				y * matrix._matrix[1][1] +
+				z * matrix._matrix[2][1] +
+				w * matrix._matrix[3][1];
+
+			p[i + 2] =
+				x * matrix._matrix[0][2] +
+				y * matrix._matrix[1][2] +
+				z * matrix._matrix[2][2] +
+				w * matrix._matrix[3][2];
+
+			p[i + 3] =
+				x * matrix._matrix[0][3] +
+				y * matrix._matrix[1][3] +
+				z * matrix._matrix[2][3] +
+				w * matrix._matrix[3][3];
+		}
+	}
+
+
+	//TODO add private helper and have samller funcs call it and pass the buffer + size
+	void TransformNormalsAVX(const Matrix& matrix)
+	{
+		float* p = this->VertexNormals.data();
+		const size_t n = VertexNormals.size();
+
+		auto transform = [&](const __m256 x,
+			const __m256 y,
+			const __m256 z,
+			int column) -> __m256
+		{
+			__m256 result = _mm256_mul_ps(
+				x, _mm256_set1_ps(matrix._matrix[0][column]));
+
+			result = _mm256_add_ps(result, _mm256_mul_ps(
+				y, _mm256_set1_ps(matrix._matrix[1][column])));
+
+			result = _mm256_add_ps(result, _mm256_mul_ps(
+				z, _mm256_set1_ps(matrix._matrix[2][column])));
+
+			return _mm256_add_ps(result,
+				_mm256_set1_ps(matrix._matrix[3][column]));
+		};
+
+		size_t i = 0;
+
+		for (; i + 24 <= n; i += 24)
+		{
+			__m256 x = _mm256_setr_ps(
+				p[i], p[i + 3], p[i + 6], p[i + 9],
+				p[i + 12], p[i + 15], p[i + 18], p[i + 21]);
+
+			__m256 y = _mm256_setr_ps(
+				p[i + 1], p[i + 4], p[i + 7], p[i + 10],
+				p[i + 13], p[i + 16], p[i + 19], p[i + 22]);
+
+			__m256 z = _mm256_setr_ps(
+				p[i + 2], p[i + 5], p[i + 8], p[i + 11],
+				p[i + 14], p[i + 17], p[i + 20], p[i + 23]);
+
+			__m256 rx = transform(x, y, z, 0);
+			__m256 ry = transform(x, y, z, 1);
+			__m256 rz = transform(x, y, z, 2);
+
+			alignas(32) float xs[8], ys[8], zs[8];
+
+			_mm256_store_ps(xs, rx);
+			_mm256_store_ps(ys, ry);
+			_mm256_store_ps(zs, rz);
+
+			for (int j = 0; j < 8; ++j)
+			{
+				p[i + j * 3] = xs[j];
+				p[i + j * 3 + 1] = ys[j];
+				p[i + j * 3 + 2] = zs[j];
+			}
+		}
+
+		// Remaining vertices
+		for (; i < n; i += 3)
+		{
+			float x = p[i], y = p[i + 1], z = p[i + 2];
+
+			for (int c = 0; c < 3; ++c)
+			{
+				p[i + c] =
+					x * matrix._matrix[0][c] +
+					y * matrix._matrix[1][c] +
+					z * matrix._matrix[2][c] +
+					matrix._matrix[3][c];
+			}
+		}
+	}
+
+
+	void TransformNormalsSSE(const Matrix& matrix)
+	{
+		float* p = VertexNormals.data();
+		const size_t n = VertexNormals.size();
+
+		auto transform = [&](const __m128 x,
+			const __m128 y,
+			const __m128 z,
+			int column) -> __m128
+		{
+			__m128 result = _mm_mul_ps(
+				x, _mm_set1_ps(matrix._matrix[0][column]));
+
+			result = _mm_add_ps(result, _mm_mul_ps(
+				y, _mm_set1_ps(matrix._matrix[1][column])));
+
+			result = _mm_add_ps(result, _mm_mul_ps(
+				z, _mm_set1_ps(matrix._matrix[2][column])));
+
+			return _mm_add_ps(result,
+				_mm_set1_ps(matrix._matrix[3][column]));
+		};
+
+		size_t i = 0;
+
+		for (; i + 12 <= n; i += 12)
+		{
+			__m128 x = _mm_setr_ps(
+				p[i], p[i + 3], p[i + 6], p[i + 9]);
+
+			__m128 y = _mm_setr_ps(
+				p[i + 1], p[i + 4], p[i + 7], p[i + 10]);
+
+			__m128 z = _mm_setr_ps(
+				p[i + 2], p[i + 5], p[i + 8], p[i + 11]);
+
+			__m128 rx = transform(x, y, z, 0);
+			__m128 ry = transform(x, y, z, 1);
+			__m128 rz = transform(x, y, z, 2);
+
+			alignas(16) float xs[4], ys[4], zs[4];
+
+			_mm_store_ps(xs, rx);
+			_mm_store_ps(ys, ry);
+			_mm_store_ps(zs, rz);
+
+			for (int j = 0; j < 4; ++j)
+			{
+				p[i + j * 3] = xs[j];
+				p[i + j * 3 + 1] = ys[j];
+				p[i + j * 3 + 2] = zs[j];
+			}
+		}
+
+		// Remaining vertices
+		for (; i < n; i += 3)
+		{
+			float x = p[i], y = p[i + 1], z = p[i + 2];
+
+			for (int c = 0; c < 3; ++c)
+			{
+				p[i + c] =
+					x * matrix._matrix[0][c] +
+					y * matrix._matrix[1][c] +
+					z * matrix._matrix[2][c] +
+					matrix._matrix[3][c];
+			}
+		}
+	}
+
+
+	void TransformNormals(const Matrix& matrix)
+	{
+		float* p = Vertices.data();
+		const size_t n = Vertices.size();
+
+		// Cache matrix coefficients
+		const float m00 = matrix._matrix[0][0];
+		const float m01 = matrix._matrix[0][1];
+		const float m02 = matrix._matrix[0][2];
+
+		const float m10 = matrix._matrix[1][0];
+		const float m11 = matrix._matrix[1][1];
+		const float m12 = matrix._matrix[1][2];
+
+		const float m20 = matrix._matrix[2][0];
+		const float m21 = matrix._matrix[2][1];
+		const float m22 = matrix._matrix[2][2];
+
+		const float tx = matrix._matrix[3][0];
+		const float ty = matrix._matrix[3][1];
+		const float tz = matrix._matrix[3][2];
+
+		for (size_t i = 0; i < n; i += 3)
+		{
+			const float x = p[i];
+			const float y = p[i + 1];
+			const float z = p[i + 2];
+
+			p[i] = x * m00 + y * m10 + z * m20 + tx;
+			p[i + 1] = x * m01 + y * m11 + z * m21 + ty;
+			p[i + 2] = x * m02 + y * m12 + z * m22 + tz;
+		}
+	}
+
+
+
+	void CopyFromSSE(const VertexBuffer& Source)
+	{
+		const size_t VertexCount = Source.Vertices.size() / 3;
+
+		Vertices.resize(VertexCount * 4);
+		VertexNormals = Source.VertexNormals;
+		TexCoords = Source.TexCoords;
+
+		const float* SourceData = Source.Vertices.data();
+		float* DestData = Vertices.data();
+
+		size_t Index = 0;
+
+		for (; Index < VertexCount; Index++)
+		{
+			const size_t SourceOffset = Index * 3;
+			const size_t DestOffset = Index * 4;
+
+			__m128 Vertex = _mm_setr_ps(
+				SourceData[SourceOffset],
+				SourceData[SourceOffset + 1],
+				SourceData[SourceOffset + 2],
+				1.0f
+			);
+
+			_mm_storeu_ps(DestData + DestOffset, Vertex);
+		}
+	}
+
+
+	void CopyFromAVX(const VertexBuffer& Source)
+	{
+		const size_t VertexCount = Source.Vertices.size() / 3;
+
+		Vertices.resize(VertexCount * 4);
+		VertexNormals = Source.VertexNormals;
+		TexCoords = Source.TexCoords;
+
+		const float* SourceData = Source.Vertices.data();
+		float* DestData = Vertices.data();
+
+		size_t Index = 0;
+
+		for (; Index + 2 <= VertexCount; Index += 2)
+		{
+			const size_t SourceOffset = Index * 3;
+			const size_t DestOffset = Index * 4;
+
+			__m256 VerticesPair = _mm256_setr_ps(
+				SourceData[SourceOffset],
+				SourceData[SourceOffset + 1],
+				SourceData[SourceOffset + 2],
+				1.0f,
+
+				SourceData[SourceOffset + 3],
+				SourceData[SourceOffset + 4],
+				SourceData[SourceOffset + 5],
+				1.0f
+			);
+
+			_mm256_storeu_ps(DestData + DestOffset, VerticesPair);
+		}
+
+		// Remaining vertex, if vertex count is odd.
+		for (; Index < VertexCount; Index++)
+		{
+			const size_t SourceOffset = Index * 3;
+			const size_t DestOffset = Index * 4;
+
+			DestData[DestOffset] = SourceData[SourceOffset];
+			DestData[DestOffset + 1] = SourceData[SourceOffset + 1];
+			DestData[DestOffset + 2] = SourceData[SourceOffset + 2];
+			DestData[DestOffset + 3] = 1.0f;
+		}
+	}
+
+
+	TransformedVertexBuffer(const VertexBuffer& Source)
+	{
+		const size_t VertexCount = Source.Vertices.size() / 3;
+
+		Vertices.resize(VertexCount * 4);
+
+		VertexNormals = Source.VertexNormals;
+		TexCoords = Source.TexCoords;
+
+		for (size_t Index = 0; Index < VertexCount; Index++)
+		{
+			const size_t SourceOffset = Index * 3;
+			const size_t DestOffset = Index * 4;
+
+			Vertices[DestOffset] = Source.Vertices[SourceOffset];
+			Vertices[DestOffset + 1] = Source.Vertices[SourceOffset + 1];
+			Vertices[DestOffset + 2] = Source.Vertices[SourceOffset + 2];
+			Vertices[DestOffset + 3] = 1.0f;
+		}
+	}
+};
+
+
 struct VertexBuffer
 {
 	// All interleaved  xyz,xyz,uvw
@@ -25,7 +782,7 @@ struct VertexBuffer
 	std::vector<float> TexCoords;
 
 
-	__inline const  Vec3& GetVertex(const size_t& index) const
+	__inline const Vec3& GetVertex(const size_t& index) const
 	{
 		size_t offset = index * 3;
 
@@ -408,399 +1165,6 @@ struct VertexBuffer
 	}
 
 
-};
-
-
-struct TransformedVertexBuffer
-{
-	std::vector<float> Vertices;
-	std::vector<float> VertexNormals;
-	std::vector<float> TexCoords;
-
-
-	__inline const  Vec4& GetVertex(const size_t& index) const
-	{
-		size_t offset = index * 3;
-
-		return
-		{
-			Vertices[offset],
-			Vertices[offset + 1],
-			Vertices[offset + 2],
-			Vertices[offset + 3],
-		};
-	}
-
-
-	__inline const  Vec4& GetNormal(const size_t& index) const
-	{
-		size_t offset = index * 3;
-
-		return
-		{
-			Vertices[offset],
-			Vertices[offset + 1],
-			Vertices[offset + 2],
-			Vertices[offset + 3],
-		};
-	}
-
-
-	__inline const  TextureCoords& GetTextureCoord(const size_t& index) const
-	{
-		size_t offset = index * 3;
-
-		return
-		{
-			TexCoords[offset],
-			TexCoords[offset + 1],
-			TexCoords[offset + 2],
-		};
-	}
-
-
-	TransformedVertexBuffer Copy() const
-	{
-		return *this;
-	}
-
-
-	void ScaleGeometry(Vec3 Factor)
-	{
-		for (size_t i = 0; i < Vertices.size(); i += 3)
-		{
-			Vertices[i] *= Factor.x;
-			Vertices[i + 1] *= Factor.y;
-			Vertices[i + 2] *= Factor.z;
-		}
-	}
-
-
-	void ScaleGeometrySSE(const Vec3& factor)
-	{
-		const __m128 s0 = _mm_setr_ps(factor.x, factor.y, factor.z, factor.x);
-		const __m128 s1 = _mm_setr_ps(factor.y, factor.z, factor.x, factor.y);
-		const __m128 s2 = _mm_setr_ps(factor.z, factor.x, factor.y, factor.z);
-
-		size_t i = 0;
-		const size_t n = Vertices.size();
-		float* p = Vertices.data();
-
-		for (; i + 12 <= n; i += 12)
-		{
-			_mm_storeu_ps(p + i, _mm_mul_ps(_mm_loadu_ps(p + i), s0));
-			_mm_storeu_ps(p + i + 4, _mm_mul_ps(_mm_loadu_ps(p + i + 4), s1));
-			_mm_storeu_ps(p + i + 8, _mm_mul_ps(_mm_loadu_ps(p + i + 8), s2));
-		}
-
-		for (; i < n; i += 3)
-		{
-			p[i] *= factor.x;
-			p[i + 1] *= factor.y;
-			p[i + 2] *= factor.z;
-		}
-	}
-
-
-	void ScaleGeometryAVX(const Vec3& factor)
-	{
-		const __m256 s0 = _mm256_setr_ps(
-			factor.x, factor.y, factor.z,
-			factor.x, factor.y, factor.z,
-			factor.x, factor.y);
-
-		const __m256 s1 = _mm256_setr_ps(
-			factor.z, factor.x, factor.y,
-			factor.z, factor.x, factor.y,
-			factor.z, factor.x);
-
-		const __m256 s2 = _mm256_setr_ps(
-			factor.y, factor.z, factor.x,
-			factor.y, factor.z, factor.x,
-			factor.y, factor.z);
-
-		size_t i = 0;
-		const size_t n = Vertices.size();
-		float* p = Vertices.data();
-
-		for (; i + 24 <= n; i += 24)
-		{
-			_mm256_storeu_ps(p + i,
-				_mm256_mul_ps(_mm256_loadu_ps(p + i), s0));
-
-			_mm256_storeu_ps(p + i + 8,
-				_mm256_mul_ps(_mm256_loadu_ps(p + i + 8), s1));
-
-			_mm256_storeu_ps(p + i + 16,
-				_mm256_mul_ps(_mm256_loadu_ps(p + i + 16), s2));
-		}
-
-		for (; i < n; i += 3)
-		{
-			p[i] *= factor.x;
-			p[i + 1] *= factor.y;
-			p[i + 2] *= factor.z;
-		}
-	}
-
-
-	void TranslateGeometry(const Vec3& offset)
-	{
-		for (size_t i = 0; i < Vertices.size(); i += 3)
-		{
-			Vertices[i] += offset.x;
-			Vertices[i + 1] += offset.y;
-			Vertices[i + 2] += offset.z;
-		}
-	}
-
-
-	void TranslateGeometryAVX(const Vec3& offset)
-	{
-		const __m256 t0 = _mm256_setr_ps(
-			offset.x, offset.y, offset.z,
-			offset.x, offset.y, offset.z,
-			offset.x, offset.y);
-
-		const __m256 t1 = _mm256_setr_ps(
-			offset.z, offset.x, offset.y,
-			offset.z, offset.x, offset.y,
-			offset.z, offset.x);
-
-		const __m256 t2 = _mm256_setr_ps(
-			offset.y, offset.z, offset.x,
-			offset.y, offset.z, offset.x,
-			offset.y, offset.z);
-
-		size_t i = 0;
-		const size_t n = Vertices.size();
-		float* p = Vertices.data();
-
-		for (; i + 24 <= n; i += 24)
-		{
-			_mm256_storeu_ps(p + i,
-				_mm256_add_ps(_mm256_loadu_ps(p + i), t0));
-
-			_mm256_storeu_ps(p + i + 8,
-				_mm256_add_ps(_mm256_loadu_ps(p + i + 8), t1));
-
-			_mm256_storeu_ps(p + i + 16,
-				_mm256_add_ps(_mm256_loadu_ps(p + i + 16), t2));
-		}
-
-		for (; i < n; i += 3)
-		{
-			p[i] += offset.x;
-			p[i + 1] += offset.y;
-			p[i + 2] += offset.z;
-		}
-	}
-
-
-	void TranslateGeometrySSE(const Vec3& offset)
-	{
-		const __m128 t0 = _mm_setr_ps(offset.x, offset.y, offset.z, offset.x);
-		const __m128 t1 = _mm_setr_ps(offset.y, offset.z, offset.x, offset.y);
-		const __m128 t2 = _mm_setr_ps(offset.z, offset.x, offset.y, offset.z);
-
-		size_t idx = 0;
-		const size_t n = Vertices.size();
-		float* p = Vertices.data();
-
-		for (; idx + 12 <= n; idx += 12)
-		{
-			_mm_storeu_ps(p + idx, _mm_add_ps(_mm_loadu_ps(p + idx), t0));
-			_mm_storeu_ps(p + idx + 4, _mm_add_ps(_mm_loadu_ps(p + idx + 4), t1));
-			_mm_storeu_ps(p + idx + 8, _mm_add_ps(_mm_loadu_ps(p + idx + 8), t2));
-		}
-
-		for (; idx < n; idx += 3)
-		{
-			p[idx] += offset.x;
-			p[idx + 1] += offset.y;
-			p[idx + 2] += offset.z;
-		}
-	}
-
-
-	void TransformGeometryAVX(const Matrix& matrix)
-	{
-		float* p = Vertices.data();
-		const size_t n = Vertices.size();
-
-		auto transform = [&](const __m256 x,
-			const __m256 y,
-			const __m256 z,
-			int column) -> __m256
-		{
-			__m256 result = _mm256_mul_ps(
-				x, _mm256_set1_ps(matrix._matrix[0][column]));
-
-			result = _mm256_add_ps(result, _mm256_mul_ps(
-				y, _mm256_set1_ps(matrix._matrix[1][column])));
-
-			result = _mm256_add_ps(result, _mm256_mul_ps(
-				z, _mm256_set1_ps(matrix._matrix[2][column])));
-
-			return _mm256_add_ps(result,
-				_mm256_set1_ps(matrix._matrix[3][column]));
-		};
-
-		size_t i = 0;
-
-		for (; i + 24 <= n; i += 24)
-		{
-			__m256 x = _mm256_setr_ps(
-				p[i], p[i + 3], p[i + 6], p[i + 9],
-				p[i + 12], p[i + 15], p[i + 18], p[i + 21]);
-
-			__m256 y = _mm256_setr_ps(
-				p[i + 1], p[i + 4], p[i + 7], p[i + 10],
-				p[i + 13], p[i + 16], p[i + 19], p[i + 22]);
-
-			__m256 z = _mm256_setr_ps(
-				p[i + 2], p[i + 5], p[i + 8], p[i + 11],
-				p[i + 14], p[i + 17], p[i + 20], p[i + 23]);
-
-			__m256 rx = transform(x, y, z, 0);
-			__m256 ry = transform(x, y, z, 1);
-			__m256 rz = transform(x, y, z, 2);
-
-			alignas(32) float xs[8], ys[8], zs[8];
-
-			_mm256_store_ps(xs, rx);
-			_mm256_store_ps(ys, ry);
-			_mm256_store_ps(zs, rz);
-
-			for (int j = 0; j < 8; ++j)
-			{
-				p[i + j * 3] = xs[j];
-				p[i + j * 3 + 1] = ys[j];
-				p[i + j * 3 + 2] = zs[j];
-			}
-		}
-
-		// Remaining vertices
-		for (; i < n; i += 3)
-		{
-			float x = p[i], y = p[i + 1], z = p[i + 2];
-
-			for (int c = 0; c < 3; ++c)
-			{
-				p[i + c] =
-					x * matrix._matrix[0][c] +
-					y * matrix._matrix[1][c] +
-					z * matrix._matrix[2][c] +
-					matrix._matrix[3][c];
-			}
-		}
-	}
-
-
-	void TransformGeometrySSE(const Matrix& matrix)
-	{
-		float* p = Vertices.data();
-		const size_t n = Vertices.size();
-
-		auto transform = [&](const __m128 x,
-			const __m128 y,
-			const __m128 z,
-			int column) -> __m128
-		{
-			__m128 result = _mm_mul_ps(
-				x, _mm_set1_ps(matrix._matrix[0][column]));
-
-			result = _mm_add_ps(result, _mm_mul_ps(
-				y, _mm_set1_ps(matrix._matrix[1][column])));
-
-			result = _mm_add_ps(result, _mm_mul_ps(
-				z, _mm_set1_ps(matrix._matrix[2][column])));
-
-			return _mm_add_ps(result,
-				_mm_set1_ps(matrix._matrix[3][column]));
-		};
-
-		size_t i = 0;
-
-		for (; i + 12 <= n; i += 12)
-		{
-			__m128 x = _mm_setr_ps(
-				p[i], p[i + 3], p[i + 6], p[i + 9]);
-
-			__m128 y = _mm_setr_ps(
-				p[i + 1], p[i + 4], p[i + 7], p[i + 10]);
-
-			__m128 z = _mm_setr_ps(
-				p[i + 2], p[i + 5], p[i + 8], p[i + 11]);
-
-			__m128 rx = transform(x, y, z, 0);
-			__m128 ry = transform(x, y, z, 1);
-			__m128 rz = transform(x, y, z, 2);
-
-			alignas(16) float xs[4], ys[4], zs[4];
-
-			_mm_store_ps(xs, rx);
-			_mm_store_ps(ys, ry);
-			_mm_store_ps(zs, rz);
-
-			for (int j = 0; j < 4; ++j)
-			{
-				p[i + j * 3] = xs[j];
-				p[i + j * 3 + 1] = ys[j];
-				p[i + j * 3 + 2] = zs[j];
-			}
-		}
-
-		// Remaining vertices
-		for (; i < n; i += 3)
-		{
-			float x = p[i], y = p[i + 1], z = p[i + 2];
-
-			for (int c = 0; c < 3; ++c)
-			{
-				p[i + c] =
-					x * matrix._matrix[0][c] +
-					y * matrix._matrix[1][c] +
-					z * matrix._matrix[2][c] +
-					matrix._matrix[3][c];
-			}
-		}
-	}
-
-
-	void TransformGeometry(const Matrix& matrix)
-	{
-		float* p = Vertices.data();
-		const size_t n = Vertices.size();
-
-		// Cache matrix coefficients
-		const float m00 = matrix._matrix[0][0];
-		const float m01 = matrix._matrix[0][1];
-		const float m02 = matrix._matrix[0][2];
-
-		const float m10 = matrix._matrix[1][0];
-		const float m11 = matrix._matrix[1][1];
-		const float m12 = matrix._matrix[1][2];
-
-		const float m20 = matrix._matrix[2][0];
-		const float m21 = matrix._matrix[2][1];
-		const float m22 = matrix._matrix[2][2];
-
-		const float tx = matrix._matrix[3][0];
-		const float ty = matrix._matrix[3][1];
-		const float tz = matrix._matrix[3][2];
-
-		for (size_t i = 0; i < n; i += 3)
-		{
-			const float x = p[i];
-			const float y = p[i + 1];
-			const float z = p[i + 2];
-
-			p[i] = x * m00 + y * m10 + z * m20 + tx;
-			p[i + 1] = x * m01 + y * m11 + z * m21 + ty;
-			p[i + 2] = x * m02 + y * m12 + z * m22 + tz;
-		}
-	}
 };
 
 
@@ -1257,6 +1621,10 @@ struct Triangle
 		return Source.GetVertex(this->VertexIndices[i]);
 	}
 
+	Vec4 GetPoint(const TransformedVertexBuffer& Source, const int i) const
+	{
+		return Source.GetVertex(this->VertexIndices[i]);
+	}
 
 	Vec3 GetNormals(const VertexBuffer& Source, const int i) const
 	{
@@ -1264,16 +1632,332 @@ struct Triangle
 	}
 
 
+	Vec3 GetNormals(const TransformedVertexBuffer& Source, const int i) const
+	{
+		return Source.GetNormal(this->NormalIndices[i]);
+	}
+
+
+	Vec3 GetPoint(const VertexBuffer* Source, const int i) const
+	{
+		return Source->GetVertex(this->VertexIndices[i]);
+	}
+
+	Vec4 GetPoint(const TransformedVertexBuffer* Source, const int i) const
+	{
+		return Source->GetVertex(this->VertexIndices[i]);
+	}
+
+	Vec3 GetNormals(const VertexBuffer* Source, const int i) const
+	{
+		return Source->GetNormal(this->NormalIndices[i]);
+	}
+
+
+	Vec4 GetNormals(const TransformedVertexBuffer* Source, const int i) const
+	{
+		return Source->GetNormal(this->NormalIndices[i]);
+	}
+
+
+	Vec3 GetTriangleFaceNormal(const TransformedVertexBuffer& Source) const
+	{
+		Vec3 A = Source.GetVertex(this->V1).GetVec3();
+		Vec3 B = Source.GetVertex(this->V2).GetVec3();
+		Vec3 C = Source.GetVertex(this->V3).GetVec3();
+
+		Vec3 Edge1 = B - A;
+		Vec3 Edge2 = C - A;
+
+		return Edge1.CrossNormalized(Edge2);
+	}
+
+
+	Vec3 GetTriangleFaceNormal(const TransformedVertexBuffer* Source) const
+	{
+		Vec3 A = Source->GetVertex(this->V1).GetVec3();
+		Vec3 B = Source->GetVertex(this->V2).GetVec3();
+		Vec3 C = Source->GetVertex(this->V3).GetVec3();
+
+		Vec3 Edge1 = B - A;
+		Vec3 Edge2 = C - A;
+
+		return Edge1.CrossNormalized(Edge2);
+	}
+
+
+
+	Vec3 GetTriangleCenter(const TransformedVertexBuffer& Source) const
+	{
+		Vec3 A = Source.GetVertex(this->V1).GetVec3();
+		Vec3 B = Source.GetVertex(this->V2).GetVec3();
+		Vec3 C = Source.GetVertex(this->V3).GetVec3();
+
+		return (A + B + C) / 3.0f;
+	}
+
+
 	TextureCoords GetTextureCoords(const VertexBuffer& Source, const int i) const
 	{
 		return Source.GetTextureCoord(this->TextureIndices[i]);
 	}
-};
 
 
-struct Triangle_View_W
-{
+	TextureCoords GetTextureCoords(const TransformedVertexBuffer& Source, const int i) const
+	{
+		return Source.GetTextureCoord(this->TextureIndices[i]);
+	}
 
+
+	void Scale(VertexBuffer Source, Vec3 Factor)
+	{
+		const size_t VertexCount = Source.Vertices.size() / 3;
+
+		for (size_t i = 0; i < VertexCount; i++)
+		{
+			const size_t Offset = i * 3;
+
+			Source.Vertices[Offset] *= Factor.x;
+			Source.Vertices[Offset + 1] *= Factor.y;
+			Source.Vertices[Offset + 2] *= Factor.z;
+		}
+	}
+
+
+	void Translate(VertexBuffer Source, Vec3 Offset)
+	{
+		const size_t VertexCount = Source.Vertices.size() / 3;
+
+		for (size_t i = 0; i < VertexCount; i++)
+		{
+			const size_t VertexOffset = i * 3;
+
+			Source.Vertices[VertexOffset] += Offset.x;
+			Source.Vertices[VertexOffset + 1] += Offset.y;
+			Source.Vertices[VertexOffset + 2] += Offset.z;
+		}
+	}
+
+
+	void Scale(TransformedVertexBuffer Source, Vec3 Factor)
+	{
+		const size_t VertexCount = Source.Vertices.size() / 4;
+
+		for (size_t i = 0; i < VertexCount; i++)
+		{
+			const size_t Offset = i * 4;
+
+			Source.Vertices[Offset] *= Factor.x;
+			Source.Vertices[Offset + 1] *= Factor.y;
+			Source.Vertices[Offset + 2] *= Factor.z;
+		}
+	}
+
+
+	void Translate(TransformedVertexBuffer Source, Vec3 Offset)
+	{
+		const size_t VertexCount = Source.Vertices.size() / 4;
+
+		for (size_t i = 0; i < VertexCount; i++)
+		{
+			const size_t VertexOffset = i * 4;
+
+			Source.Vertices[VertexOffset] += Offset.x;
+			Source.Vertices[VertexOffset + 1] += Offset.y;
+			Source.Vertices[VertexOffset + 2] += Offset.z;
+		}
+	}
+
+
+	void ApplyPerspectiveDivide(TransformedVertexBuffer& Source)
+	{
+		const size_t VertexCount = Source.Vertices.size() / 4;
+
+		Source.ReciprocalW.resize(VertexCount);
+
+		for (size_t i = 0; i < VertexCount; i++)
+		{
+			const size_t Offset = i * 4;
+
+			const float W = Source.Vertices[Offset + 3];
+			const float InverseW = 1.0f / W;
+
+			Source.ReciprocalW[i] = InverseW;
+
+			Source.Vertices[Offset] *= InverseW;
+			Source.Vertices[Offset + 1] *= InverseW;
+			Source.Vertices[Offset + 2] *= InverseW;
+			Source.Vertices[Offset + 3] = 1.0f;
+		}
+	}
+
+
+	int ClipAgainstPlane(const Vec4& Plane, TransformedVertexBuffer& Source, Triangle& Out1, Triangle& Out2, bool DebugClip = false) const
+	{
+		struct ClipVertex
+		{
+			uint32_t PositionIndex;
+			uint32_t NormalIndex;
+			uint32_t TextureIndex;
+		};
+
+		ClipVertex Input[3] =
+		{
+			{ V1, N1, T1 },
+			{ V2, N2, T2 },
+			{ V3, N3, T3 }
+		};
+
+		float Distances[3];
+		bool Inside[3];
+
+		int InsideCount = 0;
+
+		// Classify vertices against the plane.
+		for (int i = 0; i < 3; i++)
+		{
+			Vec4 Position = Source.GetVertex(Input[i].PositionIndex);
+
+			Distances[i] = Plane.Dot(Position);
+			Inside[i] = Distances[i] >= 0.0f;
+
+			if (Inside[i])
+				InsideCount++;
+		}
+
+		if (InsideCount == 0)
+			return 0;
+
+		if (InsideCount == 3)
+		{
+			Out1 = *this;
+			return 1;
+		}
+
+		// Append a newly generated vertex and its attributes.
+		auto AppendVertex = [&](const ClipVertex& A, const ClipVertex& B, float T) -> ClipVertex
+		{
+			Vec4 PositionA = Source.GetVertex(A.PositionIndex);
+			Vec4 PositionB = Source.GetVertex(B.PositionIndex);
+
+			Vec3 NormalA = Source.GetNormal(A.NormalIndex);
+			Vec3 NormalB = Source.GetNormal(B.NormalIndex);
+
+			TextureCoords TextureA = Source.GetTextureCoord(A.TextureIndex);
+			TextureCoords TextureB = Source.GetTextureCoord(B.TextureIndex);
+
+			Vec4 NewPosition = PositionA + (PositionB - PositionA) * T;
+			Vec3 NewNormal = NormalA + (NormalB - NormalA) * T;
+			TextureCoords NewTexture = TextureA.Lerp(TextureB, T);
+
+			// Append position.
+			uint32_t NewPositionIndex =
+				static_cast<uint32_t>(Source.Vertices.size() / 4);
+
+			Source.Vertices.push_back(NewPosition.x);
+			Source.Vertices.push_back(NewPosition.y);
+			Source.Vertices.push_back(NewPosition.z);
+			Source.Vertices.push_back(NewPosition.w);
+
+			// Append normal.
+			uint32_t NewNormalIndex =
+				static_cast<uint32_t>(Source.VertexNormals.size() / 3);
+
+			Source.VertexNormals.push_back(NewNormal.x);
+			Source.VertexNormals.push_back(NewNormal.y);
+			Source.VertexNormals.push_back(NewNormal.z);
+
+			// Append texture coordinates.
+			uint32_t NewTextureIndex =
+				static_cast<uint32_t>(Source.TexCoords.size() / 3);
+
+			Source.TexCoords.push_back(NewTexture.u);
+			Source.TexCoords.push_back(NewTexture.v);
+			Source.TexCoords.push_back(NewTexture.w);
+
+			return
+			{
+				NewPositionIndex,
+				NewNormalIndex,
+				NewTextureIndex
+			};
+		};
+
+		// Generate the clipped polygon.
+		ClipVertex Output[4];
+		int OutputCount = 0;
+
+		for (int i = 0; i < 3; i++)
+		{
+			const int j = (i + 1) % 3;
+
+			if (Inside[i])
+			{
+				Output[OutputCount++] = Input[i];
+			}
+
+			if (Inside[i] != Inside[j])
+			{
+				const float T =
+					Distances[i] / (Distances[i] - Distances[j]);
+
+				Output[OutputCount++] = AppendVertex(Input[i], Input[j], T);
+			}
+		}
+
+		// Assign the generated indices to an output triangle.
+		auto SetTriangle = [](Triangle& OutputTriangle,
+			const ClipVertex& A,
+			const ClipVertex& B,
+			const ClipVertex& C)
+		{
+			OutputTriangle.V1 = A.PositionIndex;
+			OutputTriangle.V2 = B.PositionIndex;
+			OutputTriangle.V3 = C.PositionIndex;
+
+			OutputTriangle.N1 = A.NormalIndex;
+			OutputTriangle.N2 = B.NormalIndex;
+			OutputTriangle.N3 = C.NormalIndex;
+
+			OutputTriangle.T1 = A.TextureIndex;
+			OutputTriangle.T2 = B.TextureIndex;
+			OutputTriangle.T3 = C.TextureIndex;
+		};
+
+		if (OutputCount == 3)
+		{
+			Out1 = *this;
+
+			SetTriangle(Out1, Output[0], Output[1], Output[2]);
+
+			if (DebugClip)
+				Out1.Color = Vec3(0, 255, 0);
+
+			return 1;
+		}
+
+		if (OutputCount == 4)
+		{
+			Out1 = *this;
+			Out2 = *this;
+
+			// First triangle.
+			SetTriangle(Out1, Output[0], Output[1], Output[2]);
+
+			// Second triangle.
+			SetTriangle(Out2, Output[0], Output[2], Output[3]);
+
+			if (DebugClip)
+			{
+				Out1.Color = Vec3(255, 0, 0);
+				Out2.Color = Vec3(0, 0, 255);
+			}
+
+			return 2;
+		}
+
+		return 0;
+	}
 };
 
 

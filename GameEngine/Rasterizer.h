@@ -167,15 +167,32 @@ namespace TerraPGE::Renderer
 		}
 
 
-		__inline void TransformToWorld(VertexBuffer& Buffer, const Matrix& Model)
+		__inline void TransformToWorld(TransformedVertexBuffer& Buffer, const Matrix& Model)
 		{
 			Buffer.TransformGeometry(Model);
 		}
 
 
-		__inline Triangle ProjectToViewSpace(VertexBuffer& Buffer, const Matrix& View)
+		__inline void TransformToViewSpace(TransformedVertexBuffer& Buffer, const Matrix& View)
 		{
 			Buffer.TransformGeometry(View);
+		}
+
+
+		__inline void ProjectToClipSpace(TransformedVertexBuffer& Buffer, const Matrix& View)
+		{
+			Buffer.TransformGeometry(View);
+		}
+
+
+		void ProjectToScreenSpace(TransformedVertexBuffer VertexData)
+		{
+			// Clip Space -> NDC Space
+			VertexData.ApplyPerspectiveDivide();
+
+			// Offset to viewport space (Ndc -> Screen Space)
+			VertexData.ScaleGeometry(Vec3((float)(Renderer::sx * 0.5f), (float)(Renderer::sy * 0.5f), 1.0f));
+			VertexData.TranslateGeometry(Vec3((float)(Renderer::sx * 0.5f), (float)(Renderer::sy * 0.5f), 0.0f));
 		}
 	}
 
@@ -201,279 +218,7 @@ namespace TerraPGE::Renderer
 //		return Result;
 //	}
 
-
-	int ClipAgainstPlane(const Triangle& In, const Vec3& PointOnPlane, const Vec3& PlaneNormalized, Triangle& Out1, Triangle& Out2, bool DebugClip = false)
-	{
-		// Attributes
-		Vec4 p0 = In.GetPoint(, 0);
-		Vec4 p1 = In->Points.Points[1];
-		Vec4 p2 = In->Points.Points[2];
-
-		TextureCoords& t0 = In->Points.TexCoords[0];
-		TextureCoords& t1 = In->Points.TexCoords[1];
-		TextureCoords& t2 = In->Points.TexCoords[2];
-		//
-
-		// Attribute storage
-		Vec4* InsidePoints[3] = {};
-		Vec4* OutsidePoints[3] = {};
-		TextureCoords* InsideTex[3] = {};
-		TextureCoords* OutsideTex[3] = {};
-		//
-
-		float PlanePointDot = PlaneNormalized.Dot(PointOnPlane);
-		float dist0 = PlaneNormalized.Dot(p0) - PlanePointDot;
-		float dist1 = PlaneNormalized.Dot(p1) - PlanePointDot;
-		float dist2 = PlaneNormalized.Dot(p2) - PlanePointDot;
-		int InsideCount = 0;
-		int OutsideCount = 0;
-		int InsideTexCount = 0;
-		int OutsideTexCount = 0;
-
-		if (dist0 >= 0)
-		{
-			InsidePoints[InsideCount++] = &p0;
-			InsideTex[InsideTexCount++] = &t0;
-		}
-		else
-		{
-			OutsidePoints[OutsideCount++] = &p0;
-			OutsideTex[OutsideTexCount++] = &t0;
-		}
-
-		if (dist1 >= 0)
-		{
-			InsidePoints[InsideCount++] = &p1;
-			InsideTex[InsideTexCount++] = &t1;
-		}
-		else
-		{
-			OutsidePoints[OutsideCount++] = &p1;
-			OutsideTex[OutsideTexCount++] = &t1;
-		}
-
-		if (dist2 >= 0)
-		{
-			InsidePoints[InsideCount++] = &p2;
-			InsideTex[InsideTexCount++] = &t2;
-		}
-		else
-		{
-			OutsidePoints[OutsideCount++] = &p2;
-			OutsideTex[OutsideTexCount++] = &t2;
-		}
-
-		int Count = 0;
-
-		if (InsideCount == 3)
-		{
-			Out1 = *this;
-			Count = 1;
-		}
-		else if (InsideCount == 1)
-		{
-			Out1 = *this;
-
-			if (DebugClip)
-			{
-				Out1.Points.Col = Vec3(0, 0, 255);
-				Out1.OverrideTextureColor = true;
-			}
-
-			Out1.Points.Points[0] = *InsidePoints[0];
-			Out1.Points.TexCoords[0] = *InsideTex[0];
-
-			float t = 0.0f;
-			Out1.Points.Points[1] = InsidePoints[0]->CalculateIntersectionPoint(*OutsidePoints[0], PointOnPlane, PlaneNormalized, &t);
-			Out1.Points.TexCoords[1] = InsideTex[0]->Lerp(*OutsideTex[0], t);
-
-			Out1.Points.Points[2] = InsidePoints[0]->CalculateIntersectionPoint(*OutsidePoints[1], PointOnPlane, PlaneNormalized, &t);
-			Out1.Points.TexCoords[2] = InsideTex[0]->Lerp(*OutsideTex[1], t);
-
-			Count = 1;
-		}
-		else if (InsideCount == 2)
-		{
-			Out1 = *this;
-			Out2 = *this;
-
-			if (DebugClip)
-			{
-				Out1.Points.Col = Vec3(0, 255, 0);
-				Out1.OverrideTextureColor = true;
-				Out2.Points.Col = Vec3(255, 0, 0);
-				Out2.OverrideTextureColor = true;
-			}
-
-
-			Out1.Points.Points[0] = *InsidePoints[0];
-			Out1.Points.Points[1] = *InsidePoints[1];
-			Out1.Points.TexCoords[0] = *InsideTex[0];
-			Out1.Points.TexCoords[1] = *InsideTex[1];
-
-			float t = 0.0f;
-			Out1.Points.Points[2] = InsidePoints[0]->CalculateIntersectionPoint(*OutsidePoints[0], PointOnPlane, PlaneNormalized, &t);
-			Out1.Points.TexCoords[2] = InsideTex[0]->Lerp(*OutsideTex[0], t);
-
-			Out2.Points.Points[0] = *InsidePoints[1];
-			Out2.Points.Points[1] = Out1.Points.Points[2];
-			Out2.Points.TexCoords[0] = *InsideTex[1];
-			Out2.Points.TexCoords[1] = Out1.Points.TexCoords[2];
-
-			Out2.Points.Points[2] = InsidePoints[1]->CalculateIntersectionPoint(*OutsidePoints[0], PointOnPlane, PlaneNormalized, &t);
-			Out2.Points.TexCoords[2] = InsideTex[1]->Lerp(*OutsideTex[0], t);
-
-			Count = 2;
-		}
-
-		return Count;
-	}
-
-
-	int ClipAgainstPlane(const Vec4& plane, Triangle& Out1, Triangle& Out2, bool DebugClip) const
-	{
-		// Attributes to interp
-		Vec4 in[3] = { Points.Points[0], Points.Points[1], Points.Points[2] };
-		Vec4 world[3] = { WorldSpaceVerts.Points[0], WorldSpaceVerts.Points[1], WorldSpaceVerts.Points[2] };
-		Vec3 Normals[3] = { Points.VertexNormals[0], Points.VertexNormals[1], Points.VertexNormals[2] };
-
-		float w[3] = { Points.Points[0].w, Points.Points[1].w, Points.Points[2].w }; // store original w
-		float d[3];
-		bool inside[3];
-
-		int inCount = 0;
-		for (int i = 0; i < 3; i++)
-		{
-			d[i] = plane.Dot(in[i]);
-			inside[i] = d[i] >= 0.0f;
-			if (inside[i]) inCount++;
-		}
-
-		if (inCount == 0) return 0;
-
-		auto IntersectPos = [&](int a, int b)
-		{
-			return d[a] / (d[a] - d[b]);
-		};
-
-		auto InterpolatePos = [&](int a, int b, Vec4* Inside, float t)
-		{
-			Vec4 pos = Inside[a] + (Inside[b] - Inside[a]) * t;
-
-			// Interpolate w
-			pos.w = w[a] + (w[b] - w[a]) * t;
-
-			return pos;
-		};
-
-		auto InterpolateVec3 = [&](int a, int b, Vec3* Inside, float t)
-		{
-			Vec3 pos = Inside[a] + (Inside[b] - Inside[a]) * t;
-			return pos;
-		};
-
-		Vec4 outPos[4];
-		Vec4 outWorld[4];
-		Vec3 outNormal[4];
-
-		int outCount = 0;
-
-		for (int i = 0; i < 3; i++)
-		{
-			int j = (i + 1) % 3;
-
-			if (inside[i])
-			{
-				outPos[outCount] = in[i];
-				outWorld[outCount] = world[i];
-				outNormal[outCount] = Normals[i];
-				outCount++;
-			}
-
-			if (inside[i] ^ inside[j])
-			{
-				float t = IntersectPos(i, j);
-				outPos[outCount] = InterpolatePos(i, j, in, t);
-				outWorld[outCount] = InterpolatePos(i, j, world, t);
-				outNormal[outCount] = InterpolateVec3(i, j, Normals, t);
-				outCount++;
-			}
-		}
-
-		if (outCount == 3)
-		{
-			Out1 = *this;
-			Out1.Points.Points[0] = outPos[0];
-			Out1.Points.Points[1] = outPos[1];
-			Out1.Points.Points[2] = outPos[2];
-			Out1.Points.Normals[0] = outNormal[0];
-			Out1.Points.Normals[1] = outNormal[1];
-			Out1.Points.Normals[2] = outNormal[2];
-			Out1.WorldSpaceVerts.Points[0] = outWorld[0];
-			Out1.WorldSpaceVerts.Points[1] = outWorld[1];
-			Out1.WorldSpaceVerts.Points[2] = outWorld[2];
-
-			if (DebugClip && this->OverrideTextureColor != true)
-			{
-				bool Same = true;
-
-				for (int i = 0; i < 3; i++)
-				{
-					if (!(Points.Points[i].GetVec3() == Out1.Points.Points[i].GetVec3()))
-					{
-						Same = false;
-						break;
-					}
-				}
-
-				if (!Same)
-				{
-					Out1.Points.Col = Vec3(0, 255, 0);
-					Out1.OverrideTextureColor = true;
-				}
-			}
-
-			return 1;
-		}
-
-		if (outCount == 4)
-		{
-			Out1 = *this;
-			Out1.Points.Points[0] = outPos[0];
-			Out1.Points.Points[1] = outPos[1];
-			Out1.Points.Points[2] = outPos[2];
-			Out1.Points.Normals[0] = outNormal[0];
-			Out1.Points.Normals[1] = outNormal[1];
-			Out1.Points.Normals[2] = outNormal[2];
-			Out1.WorldSpaceVerts.Points[0] = outWorld[0];
-			Out1.WorldSpaceVerts.Points[1] = outWorld[1];
-			Out1.WorldSpaceVerts.Points[2] = outWorld[2];
-
-			Out2 = *this;
-			Out2.Points.Points[0] = outPos[0];
-			Out2.Points.Points[1] = outPos[2];
-			Out2.Points.Points[2] = outPos[3];
-			Out2.Points.Normals[0] = outNormal[0];
-			Out2.Points.Normals[1] = outNormal[2];
-			Out2.Points.Normals[2] = outNormal[3];
-			Out2.WorldSpaceVerts.Points[0] = outWorld[0];
-			Out2.WorldSpaceVerts.Points[1] = outWorld[2];
-			Out2.WorldSpaceVerts.Points[2] = outWorld[3];
-
-			if (DebugClip)
-			{
-				Out1.Points.Col = Vec3(255, 0, 0);
-				Out1.OverrideTextureColor = true;
-				Out2.Points.Col = Vec3(0, 0, 255);
-				Out2.OverrideTextureColor = true;
-			}
-
-			return 2;
-		}
-
-		return 0;
-	}
-
+	/*
 	std::vector<Triangle> Clipping(const Triangle* Tri, const int sx, const int sy)
 	{
 		Triangle Clipped[2];
@@ -525,9 +270,10 @@ namespace TerraPGE::Renderer
 
 		return ListTris;
 	}
+	*/
 
 
-	std::vector<Triangle> ClippingClipSpace(const Triangle* Tri)
+	std::vector<Triangle> ClippingClipSpace(const Triangle* Tri, TransformedVertexBuffer &Source)
 	{
 		std::vector<Triangle> Tris;
 		Tris.push_back(*Tri);
@@ -548,7 +294,7 @@ namespace TerraPGE::Renderer
 			for (const Triangle& T : Tris)
 			{
 				Triangle O1, O2;
-				int count = T.ClipAgainstPlane(planes[p], O1, O2, DebugClip);
+				int count = T.ClipAgainstPlane(planes[p], Source, O1, O2, DebugClip);
 
 				if (count >= 1)
 					Next.push_back(O1);
@@ -566,47 +312,96 @@ namespace TerraPGE::Renderer
 	}
 
 
-	std::vector<Triangle> VertexShader(VertexBuffer VertexData, Camera* Cam, Renderable* Object)
+	std::vector<Triangle> ClipAllTriangles(const std::vector<Triangle>& SourceTriangles, TransformedVertexBuffer& Source)
+	{
+		std::vector<Triangle> Tris;
+		std::vector<Triangle> Next;
+
+		Tris.reserve(SourceTriangles.size());
+
+		Vec4 Planes[6] =
+		{
+			{  0,  0,  1,  0 }, // z >= 0
+			{  1,  0,  0,  1 }, // x >= -w
+			{ -1,  0,  0,  1 }, // x <=  w
+			{  0,  1,  0,  1 }, // y >= -w
+			{  0, -1,  0,  1 }, // y <=  w
+			{  0,  0, -1,  1 }  // z <=  w
+		};
+
+		for (const Triangle& Tri : SourceTriangles)
+		{
+			Tris.push_back(Tri);
+		}
+
+		for (int PlaneIndex = 0; PlaneIndex < 6; PlaneIndex++)
+		{
+			Next.clear();
+
+			// A triangle can become two triangles per clipping plane.
+			Next.reserve(Tris.size() * 2);
+
+			for (const Triangle& Tri : Tris)
+			{
+				Triangle Out1;
+				Triangle Out2;
+
+				const int Count = Tri.ClipAgainstPlane(
+					Planes[PlaneIndex],
+					Source,
+					Out1,
+					Out2,
+					DebugClip
+				);
+
+				if (Count >= 1)
+					Next.push_back(Out1);
+
+				if (Count == 2)
+					Next.push_back(Out2);
+			}
+
+			Tris.swap(Next);
+
+			if (Tris.empty())
+				break;
+		}
+
+		return Tris;
+	}
+
+
+
+	std::vector<Triangle> VertexShader(TransformedVertexBuffer& VertexData, Camera* Cam, Renderable* Object)
 	{
 		std::vector<Triangle> ClipSpaceTris = {};
 		ClipSpaceTris.reserve(Object->mesh->Triangles.size());
 
-		Vec3 NormPos = Vec3(0, 0, 0);
-		Vec3 NormDir = Vec3(0, 0, 0);
 		Vec3 TriNormal = Vec3(0, 0, 0);
-
 		static const float INV_3 = 1.0f / 3.0f;
-
 
 		// TODO somewhere before this get vert buffer
 
 		// 3D Space / World Space
 		RasterUtils::TransformToWorld(VertexData, Object->Transform.GetWorldMatrix());
 
+		// TODO add normalization to function
+		VertexData.TransformNormals(Object->Transform.GetNormalMatrix());
 
 		for (Triangle& Tri : Object->mesh->Triangles)
 		{
 			//TODO Fix this whole damn thing calc normals at mesh gen or at vertex shade time fuck the rest
+			Vec3 FaceNormal = Tri.GetTriangleFaceNormal(VertexData);
 
-			for (int i = 0; i < 3; i++)
+			if (!RasterUtils::ShouldCulltriangle(Tri.GetTriangleCenter(VertexData), FaceNormal, Cam->GetWorldPosition()) || !DoCull) // backface culling
 			{
-				// use vert buffer
-				Tri.NormalIndices[i] *= Object->Transform.GetNormalMatrix();
-			}
-
-			NormDir = WorldSpaceTri.FaceNormal;
-			NormPos = WorldSpaceTri.Points.VertexPositions[0];
-
-			if (!ShouldCulltriangle(WorldSpaceTri.Points.Points[0], TriNormal, Cam->GetWorldPosition()) || !DoCull) // backface culling
-			{
-				WorldSpaceTri.FaceNormal = TriNormal;
-				Triangle ViewSpaceTri = ProjectToViewSpace(&WorldSpaceTri, Cam);
-
-				ViewSpaceTri.ApplyMatrix(Cam->GetProjectionMatrix());
-
-				ClipSpaceTris.push_back(ViewSpaceTri);
+				ClipSpaceTris.push_back(Tri);
 			}
 		}
+
+		RasterUtils::TransformToViewSpace(VertexData, Cam->GetViewMatrix());
+		RasterUtils::ProjectToClipSpace(VertexData, Cam->GetProjectionMatrix());
+
 		return ClipSpaceTris;
 	}
 
@@ -852,20 +647,21 @@ namespace TerraPGE::Renderer
 
 
 	// input tri is clip space
-	void __fastcall BaryCentricRasterizerDepth(VertexBuffer& Input, Triangle* ClipSpaceTri, float* Buffer, const SIZE_T BufferWidth, const SIZE_T BufferHeight)
+	void __fastcall BaryCentricRasterizerDepth(TransformedVertexBuffer& Input, Triangle* ClipSpaceTri, float* Buffer, const SIZE_T BufferWidth, const SIZE_T BufferHeight)
 	{
 		float z0 = ClipSpaceTri->GetPoint(Input, 0).z;
 		float z1 = ClipSpaceTri->GetPoint(Input, 1).z;
 		float z2 = ClipSpaceTri->GetPoint(Input, 2).z;
 
-		ClipSpaceTri->ApplyPerspectiveDivide();
-		ClipSpaceTri->Scale(Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 1.0f));
-		ClipSpaceTri->Translate(Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 0.0f));
+		// apply perspective divide here?
+		ClipSpaceTri->ApplyPerspectiveDivide(Input);
+		ClipSpaceTri->Scale(Input, Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 1.0f));
+		ClipSpaceTri->Translate(Input, Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 0.0f));
 
 		// Screen Space
-		Vec4 v0 = ClipSpaceTri->Points.Points[0];
-		Vec4 v1 = ClipSpaceTri->Points.Points[1];
-		Vec4 v2 = ClipSpaceTri->Points.Points[2];
+		Vec4 v0 = ClipSpaceTri->GetPoint(Input, 0);
+		Vec4 v1 = ClipSpaceTri->GetPoint(Input, 1);
+		Vec4 v2 = ClipSpaceTri->GetPoint(Input, 2);
 
 		const float v1y_Sub_v2y = v1.y - v2.y;
 		const float v2y_Sub_v0y = v2.y - v0.y;
@@ -962,20 +758,20 @@ namespace TerraPGE::Renderer
 
 
 		// not worth the overhead
-		void __fastcall BaryCentricRasterizerDepth(Triangle* ClipSpaceTri, float* Buffer, const SIZE_T BufferWidth, const SIZE_T BufferHeight)
+		void __fastcall BaryCentricRasterizerDepth(TransformedVertexBuffer& Source, Triangle* ClipSpaceTri, float* Buffer, const SIZE_T BufferWidth, const SIZE_T BufferHeight)
 		{
-			float z0 = ClipSpaceTri->Points.Points[0].z;
-			float z1 = ClipSpaceTri->Points.Points[1].z;
-			float z2 = ClipSpaceTri->Points.Points[2].z;
+			float z0 = ClipSpaceTri->GetPoint(Source, 0).z;
+			float z1 = ClipSpaceTri->GetPoint(Source, 1).z;
+			float z2 = ClipSpaceTri->GetPoint(Source, 2).z;
 
-			ClipSpaceTri->ApplyPerspectiveDivide();
-			ClipSpaceTri->Scale(Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 1.0f));
-			ClipSpaceTri->Translate(Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 0.0f));
+			ClipSpaceTri->ApplyPerspectiveDivide(Source);
+			ClipSpaceTri->Scale(Source, Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 1.0f));
+			ClipSpaceTri->Translate(Source, Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 0.0f));
 
 			// Screen Space
-			Vec4 v0 = ClipSpaceTri->Points.Points[0];
-			Vec4 v1 = ClipSpaceTri->Points.Points[1];
-			Vec4 v2 = ClipSpaceTri->Points.Points[2];
+			Vec4 v0 = ClipSpaceTri->GetPoint(Source, 0);
+			Vec4 v1 = ClipSpaceTri->GetPoint(Source, 1);
+			Vec4 v2 = ClipSpaceTri->GetPoint(Source, 2);
 
 			const float v1y_Sub_v2y = v1.y - v2.y;
 			const float v2y_Sub_v0y = v2.y - v0.y;

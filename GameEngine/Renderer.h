@@ -741,20 +741,6 @@ namespace TerraPGE::Renderer
 	}
 
 
-	void ProjectToScreenSpace(const std::vector<Triangle>& ClippedTriangles, )
-	{
-		for (const Triangle& Tri : ClippedTriangles)
-		{
-			// Clip Space -> NDC Space
-			Tri.ApplyPerspectiveDivide();
-
-			// Offset to viewport space (Ndc -> Screen Space)
-			Tri.Scale(Vec3((float)(Renderer::sx * 0.5f), (float)(Renderer::sy * 0.5f), 1.0f));
-			Tri.Translate(Vec3((float)(Renderer::sx * 0.5f), (float)(Renderer::sy * 0.5f), 0.0f));
-		}
-	}
-
-
 	void RenderMesh(Camera* Cam, Renderable* Object, LightObject** SceneLights, size_t LightCount)
 	{
 		// initialize shader
@@ -765,7 +751,7 @@ namespace TerraPGE::Renderer
 		Matrix* ProjMat = Cam->_GetProjectionMatrixPtr();
 		Matrix* WorldMat = Object->Transform._GetWorldMatrixPtr();
 
-		VertexBuffer VertexData = Object->mesh->_VertBuffer.Copy();
+		TransformedVertexBuffer VertexData = TransformedVertexBuffer(Object->mesh->_VertBuffer);
 
 		BaseArgs.BindUniform<ShaderTypes>(TPGE_SHDR_TYPE_, (ShaderTypes*)(&Object->SHADER_TYPE));
 		BaseArgs.BindUniform<Vec3>(TPGE_SHDR_CAMERA_POS_, &WorldPos);
@@ -775,40 +761,31 @@ namespace TerraPGE::Renderer
 		BaseArgs.BindUniform<Matrix>(TPGE_SHDR_OBJ_MATRIX_, WorldMat);
 		BaseArgs.BindUniform<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_, &SceneLights);
 		BaseArgs.BindUniform<size_t>(TPGE_SHDR_LIGHT_COUNT_, &LightCount);
-
-
-		BaseArgs.BindUniform<VertexBuffer>(TPGE_SHDR_VERTEX_BUFFER, &VertexData);
+		BaseArgs.BindUniform<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER, &VertexData);
 
 		//   add sub mesh somewhere here
-		std::vector<Triangle> ClipSpaceTris = VertexShader(Cam, Object);
+		std::vector<Triangle> ClipSpaceTris = VertexShader(VertexData, Cam, Object);
+		std::vector<Triangle> Clipped = Renderer::ClipAllTriangles(ClipSpaceTris, VertexData);
+		RasterUtils::ProjectToScreenSpace(VertexData);
 
 
-
-		for (const Triangle& ClipSpaceTri : ClipSpaceTris)
+		for (const Triangle& ToDraw : Clipped)
 		{
-			std::vector<Triangle> Clipped = Renderer::ClippingClipSpace(&ClipSpaceTri);
-
-
 			// TODO make copy of shader args (non owning)
+			ShaderArgs Args = ShaderArgs(BaseArgs);
 
-			ProjectToScreenSpace(Clipped, &VertexData)
+			//SceneLights, LightCount
+			BaseArgs.BindUniform<Triangle>(TPGE_SHDR_TRI_, &ToDraw);
 
-			// Draw each tri
-			for (Triangle& ToDraw : Clipped)
+
+			// Calc lighting (only if lighting is applied at a tri level)
+			if ((Renderer::DoLighting) && Object->SHADER_TYPE == ShaderTypes::SHADER_TRIANGLE)
 			{
-				//SceneLights, LightCount
-				BaseArgs.BindUniform<Triangle>(TPGE_SHDR_TRI_, &ToDraw);
-
-
-				// Calc lighting (only if lighting is applied at a tri level)
-				if ((Renderer::DoLighting) && Object->SHADER_TYPE == ShaderTypes::SHADER_TRIANGLE)
-				{
-					Object->Shader(&Args);
-				}
-
-				Renderer::BaryCentricRasterizer(Renderer::FrameBuffer, Renderer::DepthBuffer, Renderer::sx, Renderer::sy, Renderer::ShadowMap, Renderer::ShadowMapWidth, Renderer::ShadowMapHeight, Object->Shader, &Args);
-				Args.DeleteData();
+				Object->Shader(&Args);
 			}
+
+			Renderer::BaryCentricRasterizer(Renderer::FrameBuffer, Renderer::DepthBuffer, Renderer::sx, Renderer::sy, Renderer::ShadowMap, Renderer::ShadowMapWidth, Renderer::ShadowMapHeight, Object->Shader, &Args);
+			Args.DeleteData();
 		}
 	}
 
@@ -839,17 +816,27 @@ namespace TerraPGE::Renderer
 		{
 			Renderable* Object = SceneObjects[objIdx];
 
-			for (const Triangle& Tri : Object->mesh->Triangles)
-			{
-				// 3D Space / World Space
-				Triangle Proj = Tri;
-				Matrix ObjWorld = Object->Transform.GetWorldMatrix();
-				Proj.ApplyMatrix(ObjWorld);
+			// Create Copy
+			TransformedVertexBuffer WorldData = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+			// 
+			// 
+			// Transform to  world
+			RasterUtils::TransformToWorld(WorldData, Object->Transform.GetWorldMatrix());
 
-				for (int i = 0; i < 3; i++)
-				{
-					Proj.WorldSpaceVerts.Points[i] = Proj.Points.Points[i];
-				}
+			// apply a specific matrix
+			// rasterize
+
+			//for (const Triangle& Tri : Object->mesh->Triangles)
+			//{
+				// 3D Space / World Space
+				//Triangle Proj = Tri;
+				//Matrix ObjWorld = Object->Transform.GetWorldMatrix();
+				//Proj.ApplyMatrix(ObjWorld);
+
+				//for (int i = 0; i < 3; i++)
+				//{
+				//	Proj.WorldSpaceVerts.Points[i] = Proj.Points.Points[i];
+				//}
 
 				if (Renderer::DoShadows && HasLight)
 				{
@@ -864,22 +851,31 @@ namespace TerraPGE::Renderer
 					if (Light->Type == LightTypes::DirectionalLight)
 					{
 						const Matrix VpMatrix = Light->VpMatrices[0];
-						Proj.ApplyMatrix(VpMatrix);
 
-						Renderer::BaryCentricRasterizerDepth(&Proj, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+						TransformedVertexBuffer Projected = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+						RasterUtils::TransformToViewSpace(Projected, VpMatrix);
+
+						for (const Triangle& Tri : Object->mesh->Triangles)
+						{
+							Renderer::BaryCentricRasterizerDepth(Projected, &Tri, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+						}
 					}
 					else if (Light->Type == LightTypes::PointLight)
 					{
 						for (int face = 0; face < 6; face++)
 						{
 							Matrix VpMatrix = SceneLights[0]->VpMatrices[face];
-							Proj.ApplyMatrix(VpMatrix);
+							TransformedVertexBuffer Projected = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+							RasterUtils::TransformToViewSpace(Projected, VpMatrix);
 
-							Renderer::BaryCentricRasterizerDepth(&Proj, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+							for (const Triangle& Tri : Object->mesh->Triangles)
+							{
+								Renderer::BaryCentricRasterizerDepth(Projected, &Tri, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+							}
 						}
 					}
 				}
-			}
+			//}
 		}
 	}
 

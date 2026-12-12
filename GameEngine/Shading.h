@@ -304,7 +304,7 @@ namespace TerraPGE
 	DEFINE_UNIFORM(TPGE_SHDR_DEBUG_SHADOWS_, bool);
 	DEFINE_UNIFORM(TPGE_SHDR_MATERIAL_, Material);
 
-	DEFINE_BUFFER(TPGE_SHDR_VERTEX_BUFFER, VertexBuffer);
+	DEFINE_BUFFER(TPGE_SHDR_VERTEX_BUFFER, TransformedVertexBuffer);
 
 	DEFINE_VARYING(TPGE_SHDR_FRAG_NORMAL_, Vec3);
 	DEFINE_VARYING(TPGE_SHDR_FRAG_COLOR_, Color);
@@ -398,7 +398,7 @@ namespace TerraPGE
 			{
 				const size_t LightCount = *(Args->GetUniformAsPtr<size_t>(TPGE_SHDR_LIGHT_COUNT_));
 				LightObject** Lights = *Args->GetUniformAsPtr<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_);
-				VertexBuffer Input = *Args->GetUniformAsPtr<VertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
+				const TransformedVertexBuffer* Input = Args->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 
 				const Triangle* Tri = Args->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
 				const Vec3* FragPos = Args->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_POS_);
@@ -414,9 +414,9 @@ namespace TerraPGE
 					return;
 				}
 
-				Vec3 P1 = Tri->GetPoint(Input, 0);
-				Vec3 P2 = Tri->GetPoint(Input, 1);
-				Vec3 P3 = Tri->GetPoint(Input, 2);
+				Vec3 P1 = Tri->GetPoint(*Input, 0);
+				Vec3 P2 = Tri->GetPoint(*Input, 1);
+				Vec3 P3 = Tri->GetPoint(*Input, 2);
 
 				Light = *Lights;
 
@@ -442,7 +442,7 @@ namespace TerraPGE
 		const auto WHACK_SHADER = [](ShaderArgs* Args)
 		{
 			const Triangle* Tri = Args->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
-			VertexBuffer Input = *Args->GetUniformAsPtr<VertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
+			const TransformedVertexBuffer* Input = Args->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 			const Material* Mat = Args->GetUniformAsPtr<Material>(TPGE_SHDR_MATERIAL_);
 			LightObject** Lights = *Args->GetUniformAsPtr<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_);
 			Color* FragColor = Args->GetVaryingAsPtr<Color>(TPGE_SHDR_FRAG_COLOR_);
@@ -462,7 +462,7 @@ namespace TerraPGE
 
 			Vec3 LDir = (Light->Transform.GetLocalPosition() - ((P1 + P2 + P3) / 3.0f)).Normalized();
 
-			float Li = std::max<float>(0.0f, Tri->FaceNormal.Dot(LDir));
+			float Li = std::max<float>(0.0f, Tri->GetTriangleFaceNormal(Input).Dot(LDir));
 
 			Vec3 AmbientCol = Mat->AmbientColor * Light->AmbientCoeff;
 			Vec3 DiffuseCol = Mat->DiffuseColor * Li;
@@ -478,7 +478,7 @@ namespace TerraPGE
 		static __inline void Shader_Phong_LOW_LOD(ShaderArgs* Args)
 		{
 			Color* FragColor = Args->GetVaryingAsPtr<Color>(TPGE_SHDR_FRAG_COLOR_);
-			VertexBuffer Input = *Args->GetUniformAsPtr<VertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
+			const TransformedVertexBuffer* Input = Args->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 
 			const Triangle* Tri = Args->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
 			const size_t LightCount = *(Args->GetUniformAsPtr<size_t>(TPGE_SHDR_LIGHT_COUNT_));
@@ -496,10 +496,11 @@ namespace TerraPGE
 			Vec3 P1 = Tri->GetPoint(Input, 0);
 			Vec3 P2 = Tri->GetPoint(Input, 1);
 			Vec3 P3 = Tri->GetPoint(Input, 2);
+			Vec3 FaceNormal = Tri->GetTriangleFaceNormal(Input);
 
 			Vec3 LDir = (Light->Transform.GetLocalPosition() - ((P1 + P2 + P3) / 3.0f)).Normalized();
 
-			float Li = std::max<float>(0.0f, Tri->FaceNormal.Dot(LDir));
+			float Li = std::max<float>(0.0f, FaceNormal.Dot(LDir));
 
 			Vec3 AmbientCol = (Mat->AmbientColor * Light->AmbientCoeff);
 			Vec3 DiffuseCol = ((Light->Color * Li) + (Mat->DiffuseColor * Li)) * Light->DiffuseCoeff;
@@ -518,11 +519,12 @@ namespace TerraPGE
 			const Vec3* LookDir = Args->GetUniformAsPtr<Vec3>(TPGE_SHDR_CAMERA_LDIR_);
 			LightObject** Lights = Args->GetUniformAsRef<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_);
 			Color* FragColor = Args->GetVaryingAsPtr<Color>(TPGE_SHDR_FRAG_COLOR_);
-			VertexBuffer Input = *Args->GetUniformAsPtr<VertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
+			const TransformedVertexBuffer* Input = Args->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 
 			Vec3 P1 = Tri->GetPoint(Input, 0);
 			Vec3 P2 = Tri->GetPoint(Input, 1);
 			Vec3 P3 = Tri->GetPoint(Input, 2);
+			Vec3 FaceNormal = Tri->GetTriangleFaceNormal(Input);
 
 			LightObject* Light = nullptr;
 			if (LightCount <= 0)
@@ -534,10 +536,10 @@ namespace TerraPGE
 
 			float Intensity = 1.0f;
 			Vec3 LDir = (Light->Transform.GetLocalPosition() - ((P1 + P2 + P3) / 3.0f)).Normalized();
-			float Li = Tri->FaceNormal.Dot(LDir);
+			float Li = FaceNormal.Dot(LDir);
 
 			Intensity = std::max<float>(0.0f, Li);
-			Vec3 RDir = LDir - Tri->FaceNormal * 2.0f * Li;
+			Vec3 RDir = LDir - FaceNormal * 2.0f * Li;
 
 			float SpecularIntensity = pow(std::max<float>(0.0f, RDir.Dot(*LookDir)), Mat->Shininess);
 
@@ -555,7 +557,7 @@ namespace TerraPGE
 		static __inline void  DefaultShader(ShaderArgs* Args)
 		{
 			const Triangle* Tri = Args->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
-			VertexBuffer Input = *Args->GetUniformAsPtr<VertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
+			const TransformedVertexBuffer* Input = Args->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 
 			const size_t LightCount = *(Args->GetUniformAsPtr<size_t>(TPGE_SHDR_LIGHT_COUNT_));
 			const Material* Mat = Args->GetUniformAsPtr<Material>(TPGE_SHDR_MATERIAL_);
@@ -645,7 +647,7 @@ namespace TerraPGE
 		{
 			const Triangle* Tri = Args->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
 			const size_t LightCount = *Args->GetUniformAsPtr<size_t>(TPGE_SHDR_LIGHT_COUNT_);
-			VertexBuffer Input = *Args->GetUniformAsPtr<VertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
+			const TransformedVertexBuffer* Input = Args->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 
 			const Material* Mat = Args->GetUniformAsPtr<Material>(TPGE_SHDR_MATERIAL_);
 			const Vec3* CamLookDir = Args->GetUniformAsPtr<Vec3>(TPGE_SHDR_CAMERA_LDIR_);
@@ -722,7 +724,7 @@ namespace TerraPGE
 		
 		static __inline void Shader_Texture_Only(ShaderArgs* Args)
 		{
-			VertexBuffer Input = *Args->GetUniformAsPtr<VertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
+			const TransformedVertexBuffer* Input = Args->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 
 			const Triangle* Tri = Args->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
 			TextureCoords* UVW = Args->GetVaryingAsPtr<TextureCoords>(TPGE_SHDR_TEX_UVW_);
@@ -751,7 +753,7 @@ namespace TerraPGE
 
 		static __inline void Shader_Sample_Texture(ShaderArgs* Args)
 		{
-			VertexBuffer Input = *Args->GetUniformAsPtr<VertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
+			const TransformedVertexBuffer* Input = Args->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 
 			const Triangle* Tri = Args->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
 			TextureCoords* UVW = Args->GetVaryingAsPtr<TextureCoords>(TPGE_SHDR_TEX_UVW_);
