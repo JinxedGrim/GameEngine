@@ -202,6 +202,278 @@ namespace TerraPGE::Renderer
 //	}
 
 
+	int ClipAgainstPlane(const Triangle& In, const Vec3& PointOnPlane, const Vec3& PlaneNormalized, Triangle& Out1, Triangle& Out2, bool DebugClip = false)
+	{
+		// Attributes
+		Vec4 p0 = In.GetPoint(, 0);
+		Vec4 p1 = In->Points.Points[1];
+		Vec4 p2 = In->Points.Points[2];
+
+		TextureCoords& t0 = In->Points.TexCoords[0];
+		TextureCoords& t1 = In->Points.TexCoords[1];
+		TextureCoords& t2 = In->Points.TexCoords[2];
+		//
+
+		// Attribute storage
+		Vec4* InsidePoints[3] = {};
+		Vec4* OutsidePoints[3] = {};
+		TextureCoords* InsideTex[3] = {};
+		TextureCoords* OutsideTex[3] = {};
+		//
+
+		float PlanePointDot = PlaneNormalized.Dot(PointOnPlane);
+		float dist0 = PlaneNormalized.Dot(p0) - PlanePointDot;
+		float dist1 = PlaneNormalized.Dot(p1) - PlanePointDot;
+		float dist2 = PlaneNormalized.Dot(p2) - PlanePointDot;
+		int InsideCount = 0;
+		int OutsideCount = 0;
+		int InsideTexCount = 0;
+		int OutsideTexCount = 0;
+
+		if (dist0 >= 0)
+		{
+			InsidePoints[InsideCount++] = &p0;
+			InsideTex[InsideTexCount++] = &t0;
+		}
+		else
+		{
+			OutsidePoints[OutsideCount++] = &p0;
+			OutsideTex[OutsideTexCount++] = &t0;
+		}
+
+		if (dist1 >= 0)
+		{
+			InsidePoints[InsideCount++] = &p1;
+			InsideTex[InsideTexCount++] = &t1;
+		}
+		else
+		{
+			OutsidePoints[OutsideCount++] = &p1;
+			OutsideTex[OutsideTexCount++] = &t1;
+		}
+
+		if (dist2 >= 0)
+		{
+			InsidePoints[InsideCount++] = &p2;
+			InsideTex[InsideTexCount++] = &t2;
+		}
+		else
+		{
+			OutsidePoints[OutsideCount++] = &p2;
+			OutsideTex[OutsideTexCount++] = &t2;
+		}
+
+		int Count = 0;
+
+		if (InsideCount == 3)
+		{
+			Out1 = *this;
+			Count = 1;
+		}
+		else if (InsideCount == 1)
+		{
+			Out1 = *this;
+
+			if (DebugClip)
+			{
+				Out1.Points.Col = Vec3(0, 0, 255);
+				Out1.OverrideTextureColor = true;
+			}
+
+			Out1.Points.Points[0] = *InsidePoints[0];
+			Out1.Points.TexCoords[0] = *InsideTex[0];
+
+			float t = 0.0f;
+			Out1.Points.Points[1] = InsidePoints[0]->CalculateIntersectionPoint(*OutsidePoints[0], PointOnPlane, PlaneNormalized, &t);
+			Out1.Points.TexCoords[1] = InsideTex[0]->Lerp(*OutsideTex[0], t);
+
+			Out1.Points.Points[2] = InsidePoints[0]->CalculateIntersectionPoint(*OutsidePoints[1], PointOnPlane, PlaneNormalized, &t);
+			Out1.Points.TexCoords[2] = InsideTex[0]->Lerp(*OutsideTex[1], t);
+
+			Count = 1;
+		}
+		else if (InsideCount == 2)
+		{
+			Out1 = *this;
+			Out2 = *this;
+
+			if (DebugClip)
+			{
+				Out1.Points.Col = Vec3(0, 255, 0);
+				Out1.OverrideTextureColor = true;
+				Out2.Points.Col = Vec3(255, 0, 0);
+				Out2.OverrideTextureColor = true;
+			}
+
+
+			Out1.Points.Points[0] = *InsidePoints[0];
+			Out1.Points.Points[1] = *InsidePoints[1];
+			Out1.Points.TexCoords[0] = *InsideTex[0];
+			Out1.Points.TexCoords[1] = *InsideTex[1];
+
+			float t = 0.0f;
+			Out1.Points.Points[2] = InsidePoints[0]->CalculateIntersectionPoint(*OutsidePoints[0], PointOnPlane, PlaneNormalized, &t);
+			Out1.Points.TexCoords[2] = InsideTex[0]->Lerp(*OutsideTex[0], t);
+
+			Out2.Points.Points[0] = *InsidePoints[1];
+			Out2.Points.Points[1] = Out1.Points.Points[2];
+			Out2.Points.TexCoords[0] = *InsideTex[1];
+			Out2.Points.TexCoords[1] = Out1.Points.TexCoords[2];
+
+			Out2.Points.Points[2] = InsidePoints[1]->CalculateIntersectionPoint(*OutsidePoints[0], PointOnPlane, PlaneNormalized, &t);
+			Out2.Points.TexCoords[2] = InsideTex[1]->Lerp(*OutsideTex[0], t);
+
+			Count = 2;
+		}
+
+		return Count;
+	}
+
+
+	int ClipAgainstPlane(const Vec4& plane, Triangle& Out1, Triangle& Out2, bool DebugClip) const
+	{
+		// Attributes to interp
+		Vec4 in[3] = { Points.Points[0], Points.Points[1], Points.Points[2] };
+		Vec4 world[3] = { WorldSpaceVerts.Points[0], WorldSpaceVerts.Points[1], WorldSpaceVerts.Points[2] };
+		Vec3 Normals[3] = { Points.VertexNormals[0], Points.VertexNormals[1], Points.VertexNormals[2] };
+
+		float w[3] = { Points.Points[0].w, Points.Points[1].w, Points.Points[2].w }; // store original w
+		float d[3];
+		bool inside[3];
+
+		int inCount = 0;
+		for (int i = 0; i < 3; i++)
+		{
+			d[i] = plane.Dot(in[i]);
+			inside[i] = d[i] >= 0.0f;
+			if (inside[i]) inCount++;
+		}
+
+		if (inCount == 0) return 0;
+
+		auto IntersectPos = [&](int a, int b)
+		{
+			return d[a] / (d[a] - d[b]);
+		};
+
+		auto InterpolatePos = [&](int a, int b, Vec4* Inside, float t)
+		{
+			Vec4 pos = Inside[a] + (Inside[b] - Inside[a]) * t;
+
+			// Interpolate w
+			pos.w = w[a] + (w[b] - w[a]) * t;
+
+			return pos;
+		};
+
+		auto InterpolateVec3 = [&](int a, int b, Vec3* Inside, float t)
+		{
+			Vec3 pos = Inside[a] + (Inside[b] - Inside[a]) * t;
+			return pos;
+		};
+
+		Vec4 outPos[4];
+		Vec4 outWorld[4];
+		Vec3 outNormal[4];
+
+		int outCount = 0;
+
+		for (int i = 0; i < 3; i++)
+		{
+			int j = (i + 1) % 3;
+
+			if (inside[i])
+			{
+				outPos[outCount] = in[i];
+				outWorld[outCount] = world[i];
+				outNormal[outCount] = Normals[i];
+				outCount++;
+			}
+
+			if (inside[i] ^ inside[j])
+			{
+				float t = IntersectPos(i, j);
+				outPos[outCount] = InterpolatePos(i, j, in, t);
+				outWorld[outCount] = InterpolatePos(i, j, world, t);
+				outNormal[outCount] = InterpolateVec3(i, j, Normals, t);
+				outCount++;
+			}
+		}
+
+		if (outCount == 3)
+		{
+			Out1 = *this;
+			Out1.Points.Points[0] = outPos[0];
+			Out1.Points.Points[1] = outPos[1];
+			Out1.Points.Points[2] = outPos[2];
+			Out1.Points.Normals[0] = outNormal[0];
+			Out1.Points.Normals[1] = outNormal[1];
+			Out1.Points.Normals[2] = outNormal[2];
+			Out1.WorldSpaceVerts.Points[0] = outWorld[0];
+			Out1.WorldSpaceVerts.Points[1] = outWorld[1];
+			Out1.WorldSpaceVerts.Points[2] = outWorld[2];
+
+			if (DebugClip && this->OverrideTextureColor != true)
+			{
+				bool Same = true;
+
+				for (int i = 0; i < 3; i++)
+				{
+					if (!(Points.Points[i].GetVec3() == Out1.Points.Points[i].GetVec3()))
+					{
+						Same = false;
+						break;
+					}
+				}
+
+				if (!Same)
+				{
+					Out1.Points.Col = Vec3(0, 255, 0);
+					Out1.OverrideTextureColor = true;
+				}
+			}
+
+			return 1;
+		}
+
+		if (outCount == 4)
+		{
+			Out1 = *this;
+			Out1.Points.Points[0] = outPos[0];
+			Out1.Points.Points[1] = outPos[1];
+			Out1.Points.Points[2] = outPos[2];
+			Out1.Points.Normals[0] = outNormal[0];
+			Out1.Points.Normals[1] = outNormal[1];
+			Out1.Points.Normals[2] = outNormal[2];
+			Out1.WorldSpaceVerts.Points[0] = outWorld[0];
+			Out1.WorldSpaceVerts.Points[1] = outWorld[1];
+			Out1.WorldSpaceVerts.Points[2] = outWorld[2];
+
+			Out2 = *this;
+			Out2.Points.Points[0] = outPos[0];
+			Out2.Points.Points[1] = outPos[2];
+			Out2.Points.Points[2] = outPos[3];
+			Out2.Points.Normals[0] = outNormal[0];
+			Out2.Points.Normals[1] = outNormal[2];
+			Out2.Points.Normals[2] = outNormal[3];
+			Out2.WorldSpaceVerts.Points[0] = outWorld[0];
+			Out2.WorldSpaceVerts.Points[1] = outWorld[2];
+			Out2.WorldSpaceVerts.Points[2] = outWorld[3];
+
+			if (DebugClip)
+			{
+				Out1.Points.Col = Vec3(255, 0, 0);
+				Out1.OverrideTextureColor = true;
+				Out2.Points.Col = Vec3(0, 0, 255);
+				Out2.OverrideTextureColor = true;
+			}
+
+			return 2;
+		}
+
+		return 0;
+	}
+
 	std::vector<Triangle> Clipping(const Triangle* Tri, const int sx, const int sy)
 	{
 		Triangle Clipped[2];
