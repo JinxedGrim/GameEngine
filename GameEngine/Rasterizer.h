@@ -185,14 +185,14 @@ namespace TerraPGE::Renderer
 		}
 
 
-		void ProjectToScreenSpace(TransformedVertexBuffer VertexData)
+		void ProjectToScreenSpace(TransformedVertexBuffer& VertexData, int sx, int sy)
 		{
 			// Clip Space -> NDC Space
 			VertexData.ApplyPerspectiveDivide();
 
 			// Offset to viewport space (Ndc -> Screen Space)
-			VertexData.ScaleGeometry(Vec3((float)(Renderer::sx * 0.5f), (float)(Renderer::sy * 0.5f), 1.0f));
-			VertexData.TranslateGeometry(Vec3((float)(Renderer::sx * 0.5f), (float)(Renderer::sy * 0.5f), 0.0f));
+			VertexData.ScaleGeometry(Vec3((float)(sx * 0.5f), (float)(sy * 0.5f), 1.0f));
+			VertexData.TranslateGeometry(Vec3((float)(sx * 0.5f), (float)(sy * 0.5f), 0.0f));
 		}
 	}
 
@@ -437,7 +437,9 @@ namespace TerraPGE::Renderer
 		Vec3* FragNormal = GlobalArgs->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_NORMAL_);
 		Vec2* PixelCoords = GlobalArgs->GetVaryingAsPtr<Vec2>(TPGE_SHDR_PIXEL_COORDS_);
 		bool* IsInShdow = GlobalArgs->GetVaryingAsPtr(TPGE_SHDR_IS_IN_SHADOW_);
-		VertexBuffer* Input = Args->GetUniformAsPtr<VertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
+		Material* RenderMaterial = GlobalArgs->GetVaryingAsPtr(TPGE_SHDR_MATERIAL_);
+
+		const TransformedVertexBuffer* Input = GlobalArgs->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 
 		bool MidPixel = false;
 
@@ -449,14 +451,16 @@ namespace TerraPGE::Renderer
 		Vec4 v2 = ScreenSpaceTri->GetPoint(Input, 2);
 
 		// Extract per-vertex attributes
-		Vec3 uvw0 = ScreenSpaceTri->Points.TexCoords[0].AsVec3();
-		Vec3 uvw1 = ScreenSpaceTri->Points.TexCoords[1].AsVec3(); 
-		Vec3 uvw2 = ScreenSpaceTri->Points.TexCoords[2].AsVec3();
-		Vec3 n0 = ScreenSpaceTri->FaceNormal, n1 = ScreenSpaceTri->FaceNormal, n2 = ScreenSpaceTri->FaceNormal;
+		Vec3 uvw0 = ScreenSpaceTri->GetTextureCoords(Input, 0).AsVec3();
+		Vec3 uvw1 = ScreenSpaceTri->GetTextureCoords(Input, 1).AsVec3(); 
+		Vec3 uvw2 = ScreenSpaceTri->GetTextureCoords(Input, 2).AsVec3();
+		Vec3 FaceNormal = ScreenSpaceTri->GetTriangleFaceNormal(Input);
 
-		Vec4 world0 = ScreenSpaceTri->WorldSpaceVerts.Points[0];
-		Vec4 world1 = ScreenSpaceTri->WorldSpaceVerts.Points[1];
-		Vec4 world2 = ScreenSpaceTri->WorldSpaceVerts.Points[2];
+		Vec3 n0 = FaceNormal, n1 = FaceNormal, n2 = FaceNormal;
+
+		Vec4 world0 = ScreenSpaceTri->GetWorldPoint(Input, 0);
+		Vec4 world1 = ScreenSpaceTri->GetWorldPoint(Input, 1);
+		Vec4 world2 = ScreenSpaceTri->GetWorldPoint(Input, 2);
 
 		const float v1y_Sub_v2y = v1.y - v2.y;
 		const float v2y_Sub_v0y = v2.y - v0.y;
@@ -590,7 +594,7 @@ namespace TerraPGE::Renderer
 						{
 							*FragmentColor = Color(ScreenSpaceTri->Color.x, ScreenSpaceTri->Color.y, ScreenSpaceTri->Color.z);
 						}
-						else if (ScreenSpaceTri->Material->DiffuseMap != nullptr)
+						else if (RenderMaterial->DiffuseMap != nullptr)
 						{
 							Vec3 uvw;
 							uvw.x = Interp.PerspectiveCorrectInterpolate(uvw0.x, uvw1.x, uvw2.x, v0.w, v1.w, v2.w);
@@ -604,7 +608,7 @@ namespace TerraPGE::Renderer
 						}
 						else
 						{
-							*FragmentColor = Color(ScreenSpaceTri->Material->AmbientColor.x, ScreenSpaceTri->Material->AmbientColor.y, ScreenSpaceTri->Material->AmbientColor.z);
+							*FragmentColor = Color(RenderMaterial->AmbientColor.x, RenderMaterial->AmbientColor.y, RenderMaterial->AmbientColor.z);
 						}
 					}
 					else
@@ -619,7 +623,7 @@ namespace TerraPGE::Renderer
 						// Set up some shader args and call fragment shader
 						Vec3 BaryCoords = Vec3(alpha, beta, gamma);
 						*FragPos = InterpolatedWorldPos;
-						*FragNormal = ScreenSpaceTri->FaceNormal;
+						*FragNormal = FaceNormal;
 						*UVW = { uvw.x / uvw.z, uvw.y / uvw.z, uvw.z };
 						*FragBaryCoords = BaryCoords;
 						*PixelCoords = Vec2((float)x, (float)y);
@@ -647,7 +651,7 @@ namespace TerraPGE::Renderer
 
 
 	// input tri is clip space
-	void __fastcall BaryCentricRasterizerDepth(TransformedVertexBuffer& Input, Triangle* ClipSpaceTri, float* Buffer, const SIZE_T BufferWidth, const SIZE_T BufferHeight)
+	void __fastcall BaryCentricRasterizerDepth(TransformedVertexBuffer& Input, const Triangle* ClipSpaceTri, float* Buffer, const SIZE_T BufferWidth, const SIZE_T BufferHeight)
 	{
 		float z0 = ClipSpaceTri->GetPoint(Input, 0).z;
 		float z1 = ClipSpaceTri->GetPoint(Input, 1).z;

@@ -290,7 +290,7 @@ namespace TerraPGE::Renderer
 			if (Renderer::SimdInfo.SSE_VER >= 42)
 			{
 				Core::LogInfo("[RENDERER]", "Detected >= SSE 4.2 Activating SIMD Acceleration");
-				Core::SimdAcceleration = true;
+				//Core::SimdAcceleration = true;
 			}
 			else
 				Core::SimdAcceleration = false;
@@ -764,9 +764,10 @@ namespace TerraPGE::Renderer
 		BaseArgs.BindUniform<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER, &VertexData);
 
 		//   add sub mesh somewhere here
+		BaseArgs.BindUniform<Material>(TPGE_SHDR_MATERIAL_, Object->mesh->SubMeshes[0].material);
 		std::vector<Triangle> ClipSpaceTris = VertexShader(VertexData, Cam, Object);
 		std::vector<Triangle> Clipped = Renderer::ClipAllTriangles(ClipSpaceTris, VertexData);
-		RasterUtils::ProjectToScreenSpace(VertexData);
+		RasterUtils::ProjectToScreenSpace(VertexData, sx, sy);
 
 
 		for (const Triangle& ToDraw : Clipped)
@@ -852,7 +853,7 @@ namespace TerraPGE::Renderer
 					{
 						const Matrix VpMatrix = Light->VpMatrices[0];
 
-						TransformedVertexBuffer Projected = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+						TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
 						RasterUtils::TransformToViewSpace(Projected, VpMatrix);
 
 						for (const Triangle& Tri : Object->mesh->Triangles)
@@ -865,7 +866,7 @@ namespace TerraPGE::Renderer
 						for (int face = 0; face < 6; face++)
 						{
 							Matrix VpMatrix = SceneLights[0]->VpMatrices[face];
-							TransformedVertexBuffer Projected = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+							TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
 							RasterUtils::TransformToViewSpace(Projected, VpMatrix);
 
 							for (const Triangle& Tri : Object->mesh->Triangles)
@@ -936,7 +937,7 @@ namespace TerraPGE::Renderer
 		Renderer::RenderMeshTime = t;
 
 		Timer.Start();
-		Renderer::SwapFrameBuffer(Renderer::UseHDR, Renderer::DoGammaCorrection);
+		Renderer::RenderingCore::SwapFrameBuffer(Renderer::UseHDR, Renderer::DoGammaCorrection);
 		Renderer::EngineGdi->SetNeedsPixelsRedrawn();
 		t = Timer.Stop();
 		Renderer::PresentTime = t;
@@ -1587,7 +1588,7 @@ namespace TerraPGE::Renderer
 			Core::ThreadPool.WaitUntilAllTasksFinished();
 		}
 
-
+		/*
 		// not worth it currently (maybe one thread per shadow map would be better since its such a quick op) TODO
 		void RenderShadowMaps(Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, float* Buffer)
 		{
@@ -1636,7 +1637,7 @@ namespace TerraPGE::Renderer
 				}
 			}
 		}
-
+		*/
 
 		void RenderScene(Camera* Cam, Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, EnvironmentRenderable* Skybox = nullptr)
 		{

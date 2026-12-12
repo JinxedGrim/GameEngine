@@ -113,18 +113,18 @@ class ExampleScene : public TerraPGE::Scene
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
 
-		for (int x = 0; x < 20; x++) 
-		{
-			for (int z = 0; z < 20; z++) 
-			{
-				for (int y = 0; y <= 0; y++) 
-				{
-					TerraPGE::Renderable* Block = SpawnCubeAt(Vec3(x,y,z));
-					Block->mesh->ForceMatInfo(CubeMat);
-					WorldCubes.push_back(Block);
-				}
-			}
-		}
+		//for (int x = 0; x < 20; x++) 
+		//{
+		//	for (int z = 0; z < 20; z++) 
+		//	{
+		//		for (int y = 0; y <= 0; y++) 
+		//		{
+		//			TerraPGE::Renderable* Block = SpawnCubeAt(Vec3(x,y,z));
+		//			Block->mesh->ForceMatInfo(CubeMat);
+		//			WorldCubes.push_back(Block);
+		//		}
+		//	}
+		//}
 	}
 
 
@@ -519,13 +519,13 @@ class ExampleScene : public TerraPGE::Scene
 		HandleInput(Wnd, ElapsedTime);
 
 		this->AddToRenderQueue(CubeRender);
-		this->AddToRenderQueue(PlaneRender);
-		this->AddToRenderQueue(Ak47Render);
+		//this->AddToRenderQueue(PlaneRender);
+		//this->AddToRenderQueue(Ak47Render);
 
-		for (TerraPGE::Renderable* Block : WorldCubes)
-		{
-			this->AddToRenderQueue(Block);
-		}
+		//for (TerraPGE::Renderable* Block : WorldCubes)
+		//{
+		//	this->AddToRenderQueue(Block);
+		//}
 
 		this->AddLight(&Dl);
 
