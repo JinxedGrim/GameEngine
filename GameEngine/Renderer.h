@@ -1534,7 +1534,7 @@ namespace TerraPGE::Renderer
 				Renderer::RenderMeshDepthTime = t;
 
 				Timer.Start();
-				Renderer::SIMD::RenderMeshes(Cam, SceneObjects, SceneLights, ObjectCount, LightCount);
+				RenderMeshes(Cam, SceneObjects, SceneLights, ObjectCount, LightCount);
 				t = Timer.Stop();
 				Renderer::RenderMeshTime = t;
 				//Renderer::RenderEnvironment();

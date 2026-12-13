@@ -165,6 +165,25 @@ public:
 		this->Type = LightTypes::DirectionalLight;
 		this->IsVpDirty = true;
 		this->CalcVpMats();
+
+		this->SetToSunlight();
+	}
+
+
+	DirectionalLight(Vec3 LightDir, float LightDistance) : LightObject(Vec3(), Vec3(255, 255, 255), 0.15f, 0.15f, 0.15f)
+	{
+		this->Left = -40.0f;
+		this->Right = 40.0f;
+		this->Top = 40.0f;
+		this->Bottom = -40.0f;
+		Vec3 CenterPoint = Vec3();
+		this->LightDirection = LightDir;
+		this->_lightDistane = LightDistance;
+		this->Type = LightTypes::DirectionalLight;
+		this->IsVpDirty = true;
+		this->CalcVpMats();
+
+		this->SetToSunlight();
 	}
 
 
@@ -222,6 +241,33 @@ public:
 		this->LightDirection = LightDir;
 		this->Type = LightTypes::DirectionalLight;
 		this->CalcVpMats();
+	}
+
+
+	void SetToSunlight()
+	{
+		this->Color = Vec3(255, 244, 220);
+		this->DiffuseCoeff = 1.0f;
+		this->SpecularCoeff = 0.05f;
+		this->AmbientCoeff = 0.05f;
+	}
+
+
+	void SetToOvercast()
+	{
+		this->Color = Vec3(210, 220, 255);
+		this->DiffuseCoeff = 0.55f;
+		this->SpecularCoeff = 0.2f;
+		this->AmbientCoeff = 0.15f;
+	}
+
+
+	void SetToMoonLight()
+	{
+		this->Color = Vec3(130, 155, 220);
+		this->DiffuseCoeff = 0.12f;
+		this->SpecularCoeff = 0.15f;
+		this->AmbientCoeff = 0.02f;
 	}
 
 
@@ -320,11 +366,12 @@ private:
 
 class PointLight : public LightObject
 {
+	public:
 	float ConstantAttenuation = 0.0f;
 	float LinearAttenuation = 0.0f;
 	float QuadraticAttenuation = 0.0f;
+	float Radius = 0.25f;
 
-public:
 	PointLight() : LightObject(Vec3(), Vec3(255, 255, 255), 0.15f, 0.15f, 0.15f)
 	{
 		this->ConstantAttenuation = 0.0f;
@@ -332,6 +379,12 @@ public:
 		this->QuadraticAttenuation = 0.0f;
 		this->LightMesh = PrimitiveMeshes::Sphere(0.5f, 20, 20);
 		this->Type = LightTypes::PointLight;
+		this->Radius = 0.25f;
+	}
+
+	PointLight(Vec3 Pos, Vec3 LightColor, float Radius, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff) : LightObject(Pos, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff)
+	{
+
 	}
 
 	PointLight(Vec3 Pos, Vec3 LightColor, float ConstantAttenuation, float LinearAttenuation, float QuadraticAttenuation, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff) : LightObject(Pos, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff)
@@ -362,6 +415,15 @@ public:
 		this->VpMatrices[4] = Matrix::CalcViewMatrix(LightPos,  LightPos + Vec3(0, 0, 1), Vec3(0, -1, 0)) * Persp;  // + Z
 		this->VpMatrices[5] = Matrix::CalcViewMatrix(LightPos,  LightPos + Vec3(0, 0, -1), Vec3(0, -1, 0)) * Persp; // - Z
 	}
+
+
+	void SetToCandleLight()
+	{
+		this->Color = Vec3();
+		this->DiffuseCoeff = 0.0f;
+		this->SpecularCoeff = 0.0f;
+	}
+
 
 	__inline int SelectVpMat(Vec3 FragPos) override
 	{

@@ -64,11 +64,11 @@ class ExampleScene : public TerraPGE::Scene
 		this->SkyboxToRender = Skybox::Create(this->MainCamera, CubeMap::LoadCubemapFromDirectory("Skybox_Sky\\"));
 		Vec3 SunDir = ((Skybox*)this->SkyboxToRender)->SampleForSunDirection();
 
-		Dl = DirectionalLight(SunDir, 50.0f, Vec3(253, 251, 211), 0.15f, 0.4f, 0.2f);
+		Dl = DirectionalLight(SunDir, 50.0f);
 		Dl.CastsShadows = true;
 
 		this->PointLightPos = { 0, 1, 0 };
-		sl = PointLight(this->PointLightPos, Vec3(253, 255, 255), 1.0f, 0.02f, 0.002f, 0.5f, 0.15f, 0.5f);
+		sl = PointLight(this->PointLightPos, Vec3(253, 251, 211), 1.0f, 0.02f, 0.02f, 0.5f, 0.45f, 0.5f);
 		sl.CastsShadows = true;
 		sl.Render = true;
 
@@ -107,10 +107,10 @@ class ExampleScene : public TerraPGE::Scene
 		PlaneRender->collider.body.KineticFriction = ICE_KINETIC_FRICTION;
 		PlaneRender->collider.PhysicsEnabled = false;
 
-		//this->SlRender = DEBUG_NEW TerraPGE::Renderable(&(sl.LightMesh), (this->MainCamera), Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), sl.Transform.GetLocalPosition(), TerraPGE::EngineShaders::Shader_Frag_Phong, ShaderTypes::SHADER_FRAGMENT);
+		this->SlRender = DEBUG_NEW TerraPGE::Renderable(&(sl.LightMesh), (this->MainCamera), Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), sl.Transform.GetLocalPosition(), TerraPGE::EngineShaders::Shader_Frag_Phong_Shadows, ShaderTypes::SHADER_FRAGMENT);
 		SettingsTh = std::thread(ExampleScene::Settings, this);
 
-		//this->SkyboxToRender = nullptr;
+		this->SkyboxToRender = nullptr;
 
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
@@ -528,7 +528,7 @@ class ExampleScene : public TerraPGE::Scene
 		//{
 		//	this->AddToRenderQueue(Block);
 		//}
-
+		//this->sl.LightMesh = this->SlRender->mesh;
 		this->AddLight(&Dl);
 
 		HoveredRend = GetHoveredObj(this->GetObjects());

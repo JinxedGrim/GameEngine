@@ -453,6 +453,12 @@ namespace TerraPGE
 		}
 
 
+		namespace VertexShaders
+		{
+
+		}
+
+
 		const auto WHACK_SHADER = [](ShaderArgs* Args)
 		{
 			const Triangle* Tri = Args->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
@@ -617,10 +623,27 @@ namespace TerraPGE
 
 				Vec3 LightDir = -Light->GetLightDirection().Normalized();
 
+				if (Light->Type == LightTypes::PointLight)
+				{
+					LightDir = (Light->Transform.GetWorldPosition() - *FragPos).Normalized();
+
+					float Distance = (Light->Transform.GetWorldPosition() - *FragPos).Magnitude();
+
+					float Attenuation = 1.0f / (
+						((PointLight*)Light)->ConstantAttenuation +
+						((PointLight*)Light)->LinearAttenuation * Distance +
+						((PointLight*)Light)->QuadraticAttenuation * Distance * Distance);
+				}
+				else
+				{
+					LightDir = -Light->GetLightDirection().Normalized();
+				}
+
 				// Blinn specular math
 				//https://en.wikipedia.org/wiki/Blinn–Phong_reflection_model
 				Vec3 H = (LightDir + V).Normalized();
-				float Hdot = FragNormal->Dot(H);
+				float Hdot = std::max(0.0f, FragNormal->Dot(H));
+
 				//float AO = 0.7f + 0.3f * FragNormal->y;
 				float AO = 1.0f; // TODO: add AO map support
 
