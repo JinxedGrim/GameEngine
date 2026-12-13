@@ -174,15 +174,51 @@ namespace TerraPGE::Renderer
 		}
 
 
+		__inline void TransformToWorldSSE(TransformedVertexBuffer& Buffer, const Matrix& Model)
+		{
+			Buffer.TransformGeometrySSE(Model);
+			Buffer.CopyVertsToWorldSpace();
+		}
+
+
+		__inline void TransformToWorldAVX(TransformedVertexBuffer& Buffer, const Matrix& Model)
+		{
+			Buffer.TransformGeometrySSE(Model);
+			Buffer.CopyVertsToWorldSpace();
+		}
+
+
 		__inline void TransformToViewSpace(TransformedVertexBuffer& Buffer, const Matrix& View)
 		{
 			Buffer.TransformGeometry(View);
 		}
 
-
-		__inline void ProjectToClipSpace(TransformedVertexBuffer& Buffer, const Matrix& View)
+		__inline void TransformToViewSpaceSSE(TransformedVertexBuffer& Buffer, const Matrix& View)
 		{
-			Buffer.TransformGeometry(View);
+			Buffer.TransformGeometrySSE(View);
+		}
+
+		__inline void TransformToViewSpaceAVX(TransformedVertexBuffer& Buffer, const Matrix& View)
+		{
+			Buffer.TransformGeometryAVX(View);
+		}
+
+
+		__inline void ProjectToClipSpace(TransformedVertexBuffer& Buffer, const Matrix& Projection)
+		{
+			Buffer.TransformGeometry(Projection);
+		}
+
+
+		__inline void ProjectToClipSpaceSSE(TransformedVertexBuffer& Buffer, const Matrix& Projection)
+		{
+			Buffer.TransformGeometrySSE(Projection);
+		}
+
+
+		__inline void ProjectToClipSpaceAVX(TransformedVertexBuffer& Buffer, const Matrix& Projection)
+		{
+			Buffer.TransformGeometryAVX(Projection);
 		}
 
 
@@ -197,144 +233,26 @@ namespace TerraPGE::Renderer
 		}
 	}
 
-
-	//__inline Triangle TransformToWorld(const Triangle& Tri, const Matrix& Model)
-	//{
-	//	Triangle out = Tri;
-	//	out.ApplyMatrix(Model);
-
-	//	for (int i = 0; i < 3; ++i)
-	//		out.WorldSpaceVerts.Points[i] = out.Points.Points[i];
-
-	//	return out;
-	//}
-
-
-//	__inline Triangle ProjectToViewSpace(const Triangle* Tri, Camera* Cam)
-//	{
-		// 3d Space -> Viewed Space
-//		Triangle Result = *Tri;
-//		Result.ApplyMatrix(Cam->GetViewMatrix());
-
-//		return Result;
-//	}
-
-	/*
-	std::vector<Triangle> Clipping(const Triangle* Tri, const int sx, const int sy)
-	{
-		Triangle Clipped[2];
-
-		std::vector<Triangle> ListTris;
-		ListTris.push_back(*Tri);
-		int NewTris = 1;
-
-		for (int p = 0; p < 4; p++)
-		{
-			int NewTrisToAdd = 0;
-			while (NewTris > 0)
-			{
-				Triangle Test = ListTris.front();
-				ListTris.erase(ListTris.begin());
-				NewTris--;
-
-				switch (p)
-				{
-					case 0:
-					{
-						NewTrisToAdd = Test.ClipAgainstPlane({ 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, Clipped[0], Clipped[1], Renderer::DebugClip);
-						break;
-					}
-					case 1:
-					{
-						NewTrisToAdd = Test.ClipAgainstPlane({ 0.0f, (float)sy - 1, 0.0f }, { 0.0f, -1.0f, 0.0f }, Clipped[0], Clipped[1], Renderer::DebugClip);
-						break;
-					}
-					case 2:
-					{
-						NewTrisToAdd = Test.ClipAgainstPlane({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, Clipped[0], Clipped[1], Renderer::DebugClip);
-						break;
-					}
-					case 3:
-					{
-						NewTrisToAdd = Test.ClipAgainstPlane({ (float)sx - 1, 0.0f, 0.0f }, { -1.0f, 0.0f, 0.0f }, Clipped[0], Clipped[1], Renderer::DebugClip);
-						break;
-					}
-				}
-
-				for (int w = 0; w < NewTrisToAdd; w++)
-				{
-					ListTris.push_back(Clipped[w]);
-				}
-			}
-			NewTris = (int)ListTris.size();
-		}
-
-		return ListTris;
-	}
-	*/
-
-	/*
-	std::vector<Triangle> ClippingClipSpace(const Triangle* Tri, TransformedVertexBuffer &Source)
-	{
-		std::vector<Triangle> Tris;
-		Tris.push_back(*Tri);
-
-		Vec4 planes[6] = {
-			{  0,  0,  1,  0 }, // z >= 0
-			{  1,  0,  0,  1 }, // x >= -w
-			{ -1,  0,  0,  1 }, // x <=  w
-			{  0,  1,  0,  1 }, // y >= -w
-			{  0, -1,  0,  1 }, // y <=  w
-			{  0,  0, -1,  1 }  // z <=  w
-		};
-
-		for (int p = 0; p < 6; ++p)
-		{
-			std::vector<Triangle> Next;
-
-			for (const Triangle& T : Tris)
-			{
-				Triangle O1, O2;
-				int count = T.ClipAgainstPlane(planes[p], Source, O1, O2, DebugClip);
-
-				if (count >= 1)
-					Next.push_back(O1);
-				if (count == 2)
-					Next.push_back(O2);
-			}
-
-			Tris.swap(Next);
-
-			if (Tris.empty())
-				break;
-		}
-
-		return Tris;
-	}
-	*/
-
 	std::vector<Triangle> ClipAllTriangles(
 		const std::vector<Triangle>& SourceTriangles,
 		TransformedVertexBuffer& Source)
 	{
 		std::vector<Triangle> Tris;
-
-		Tris.reserve(SourceTriangles.size());
+		Tris.reserve(SourceTriangles.size() * 2);
 
 		const Vec4 Planes[6] =
 		{
-			{  0,  0,  1,  0 }, // z >= 0
-			{  1,  0,  0,  1 }, // x >= -w
-			{ -1,  0,  0,  1 }, // x <= w
-			{  0,  1,  0,  1 }, // y >= -w
-			{  0, -1,  0,  1 }, // y <= w
-			{  0,  0, -1,  1 }  // z <= w
+			{  0,  0,  1,  0 },
+			{  1,  0,  0,  1 },
+			{ -1,  0,  0,  1 },
+			{  0,  1,  0,  1 },
+			{  0, -1,  0,  1 },
+			{  0,  0, -1,  1 }
 		};
 
 		for (const Triangle& Tri : SourceTriangles)
 		{
-			// Load the original triangle's vertex attributes.
-			Triangle::ClipVertex BufferA[9] =
+			Triangle::ClipVertex InputBuffer[9] =
 			{
 				{
 					Source.GetVertex(Tri.V1),
@@ -356,43 +274,52 @@ namespace TerraPGE::Renderer
 				}
 			};
 
-			Triangle::ClipVertex BufferB[9];
+			Triangle::ClipVertex OutputBuffer[9];
 
-			Triangle::ClipVertex* Input = BufferA;
-			Triangle::ClipVertex* Output = BufferB;
+			Triangle::ClipVertex* Input = InputBuffer;
+			Triangle::ClipVertex* Output = OutputBuffer;
 
-			int VertexCount = 3;
+			int ClippedVertexCount = 3;
+			bool WasClipped = false;
 
-			// Clip against all six frustum planes.
 			for (int PlaneIndex = 0; PlaneIndex < 6; PlaneIndex++)
 			{
-				VertexCount = Triangle::ClipAgainstPlane(
+				// Determine whether any original polygon vertex
+				// is outside this plane.
+				for (int i = 0; i < ClippedVertexCount; i++)
+				{
+					if (Planes[PlaneIndex].Dot(Input[i].Position) < 0.0f)
+					{
+						WasClipped = true;
+						break;
+					}
+				}
+
+				ClippedVertexCount = Triangle::ClipAgainstPlane(
 					Planes[PlaneIndex],
 					Input,
-					VertexCount,
+					ClippedVertexCount,
 					Output
 				);
 
-				if (VertexCount == 0)
+				if (ClippedVertexCount == 0)
 					break;
 
-				// Swap input and output buffers.
 				std::swap(Input, Output);
 			}
 
-			if (VertexCount < 3)
+			if (ClippedVertexCount < 3)
 				continue;
 
-			// Append only vertices belonging to surviving polygons.
 			std::vector<uint32_t> PositionIndices;
 			std::vector<uint32_t> NormalIndices;
 			std::vector<uint32_t> TextureIndices;
 
-			PositionIndices.reserve(VertexCount);
-			NormalIndices.reserve(VertexCount);
-			TextureIndices.reserve(VertexCount);
+			PositionIndices.reserve(ClippedVertexCount);
+			NormalIndices.reserve(ClippedVertexCount);
+			TextureIndices.reserve(ClippedVertexCount);
 
-			for (int i = 0; i < VertexCount; i++)
+			for (int i = 0; i < ClippedVertexCount; i++)
 			{
 				const Triangle::ClipVertex& Vertex = Input[i];
 
@@ -428,8 +355,14 @@ namespace TerraPGE::Renderer
 				TextureIndices.push_back(TextureIndex);
 			}
 
-			// Triangulate the surviving polygon using a triangle fan.
-			for (int i = 1; i < VertexCount - 1; i++)
+			for (int i = 0; i < ClippedVertexCount; i++)
+			{
+				const Vec4& A = Input[i].Position;
+				const Vec4& B = Input[(i + 1) % ClippedVertexCount].Position;
+			}
+
+			// Triangulate the surviving convex polygon.
+			for (int i = 1; i < ClippedVertexCount - 1; i++)
 			{
 				Triangle OutputTriangle = Tri;
 
@@ -446,7 +379,22 @@ namespace TerraPGE::Renderer
 				OutputTriangle.T3 = TextureIndices[i + 1];
 
 				if (DebugClip)
-					OutputTriangle.Color = Vec3(0, 255, 0);
+				{
+					OutputTriangle.OverrideTextureColor = true;
+
+					if (!WasClipped)
+					{
+						OutputTriangle.Color = Vec3(0, 255, 0);
+					}
+					else if (ClippedVertexCount == 4)
+					{
+						OutputTriangle.Color = Vec3(0, 0, 255);
+					}
+					else
+					{
+						OutputTriangle.Color = Vec3(255, 0, 0);
+					}
+				}
 
 				Tris.push_back(OutputTriangle);
 			}
@@ -461,11 +409,7 @@ namespace TerraPGE::Renderer
 		std::vector<Triangle> ClipSpaceTris = {};
 		ClipSpaceTris.reserve(Object->mesh->Triangles.size());
 
-		Vec3 TriNormal = Vec3(0, 0, 0);
-		static const float INV_3 = 1.0f / 3.0f;
-
 		// TODO somewhere before this get vert buffer
-
 		// 3D Space / World Space
 		RasterUtils::TransformToWorld(VertexData, Object->Transform.GetWorldMatrix());
 
@@ -485,6 +429,40 @@ namespace TerraPGE::Renderer
 
 		RasterUtils::TransformToViewSpace(VertexData, Cam->GetViewMatrix());
 		RasterUtils::ProjectToClipSpace(VertexData, Cam->GetProjectionMatrix());
+
+		return ClipSpaceTris;
+	}
+
+
+	std::vector<Triangle> VertexShader_SIMD_SSE(TransformedVertexBuffer& VertexData, Camera* Cam, Renderable* Object)
+	{
+		std::vector<Triangle> ClipSpaceTris = {};
+		ClipSpaceTris.reserve(Object->mesh->Triangles.size());
+
+		Vec3 TriNormal = Vec3(0, 0, 0);
+		static const float INV_3 = 1.0f / 3.0f;
+
+		// TODO somewhere before this get vert buffer
+
+		// 3D Space / World Space
+		RasterUtils::TransformToWorldSSE(VertexData, Object->Transform.GetWorldMatrix());
+
+		// TODO add normalization to function
+		VertexData.TransformNormalsSSE(Object->Transform.GetNormalMatrix());
+
+		for (Triangle& Tri : Object->mesh->Triangles)
+		{
+			//TODO Fix this whole damn thing calc normals at mesh gen or at vertex shade time fuck the rest
+			Vec3 FaceNormal = Tri.GetTriangleFaceNormal(VertexData);
+
+			if (!RasterUtils::ShouldCulltriangle(Tri.GetTriangleCenter(VertexData), FaceNormal, Cam->GetWorldPosition()) || !DoCull) // backface culling
+			{
+				ClipSpaceTris.push_back(Tri);
+			}
+		}
+
+		RasterUtils::TransformToViewSpaceSSE(VertexData, Cam->GetViewMatrix());
+		RasterUtils::ProjectToClipSpaceSSE(VertexData, Cam->GetProjectionMatrix());
 
 		return ClipSpaceTris;
 	}
@@ -737,15 +715,6 @@ namespace TerraPGE::Renderer
 	// input tri is clip space
 	void __fastcall BaryCentricRasterizerDepth(TransformedVertexBuffer& Input, const Triangle* ClipSpaceTri, float* Buffer, const SIZE_T BufferWidth, const SIZE_T BufferHeight)
 	{
-		float z0 = ClipSpaceTri->GetPoint(Input, 0).z;
-		float z1 = ClipSpaceTri->GetPoint(Input, 1).z;
-		float z2 = ClipSpaceTri->GetPoint(Input, 2).z;
-
-		// apply perspective divide here?
-		ClipSpaceTri->ApplyPerspectiveDivide(Input);
-		ClipSpaceTri->Scale(Input, Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 1.0f));
-		ClipSpaceTri->Translate(Input, Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 0.0f));
-
 		// Screen Space
 		Vec4 v0 = ClipSpaceTri->GetPoint(Input, 0);
 		Vec4 v1 = ClipSpaceTri->GetPoint(Input, 1);
@@ -848,14 +817,6 @@ namespace TerraPGE::Renderer
 		// not worth the overhead
 		void __fastcall BaryCentricRasterizerDepth(TransformedVertexBuffer& Source, Triangle* ClipSpaceTri, float* Buffer, const SIZE_T BufferWidth, const SIZE_T BufferHeight)
 		{
-			float z0 = ClipSpaceTri->GetPoint(Source, 0).z;
-			float z1 = ClipSpaceTri->GetPoint(Source, 1).z;
-			float z2 = ClipSpaceTri->GetPoint(Source, 2).z;
-
-			ClipSpaceTri->ApplyPerspectiveDivide(Source);
-			ClipSpaceTri->Scale(Source, Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 1.0f));
-			ClipSpaceTri->Translate(Source, Vec3((float)((BufferWidth - 1) * 0.5f), (float)((BufferHeight - 1) * 0.5f), 0.0f));
-
 			// Screen Space
 			Vec4 v0 = ClipSpaceTri->GetPoint(Source, 0);
 			Vec4 v1 = ClipSpaceTri->GetPoint(Source, 1);

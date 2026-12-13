@@ -110,6 +110,8 @@ class ExampleScene : public TerraPGE::Scene
 		//this->SlRender = DEBUG_NEW TerraPGE::Renderable(&(sl.LightMesh), (this->MainCamera), Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), sl.Transform.GetLocalPosition(), TerraPGE::EngineShaders::Shader_Frag_Phong, ShaderTypes::SHADER_FRAGMENT);
 		SettingsTh = std::thread(ExampleScene::Settings, this);
 
+		//this->SkyboxToRender = nullptr;
+
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
 
@@ -519,7 +521,7 @@ class ExampleScene : public TerraPGE::Scene
 		HandleInput(Wnd, ElapsedTime);
 
 		this->AddToRenderQueue(CubeRender);
-		//this->AddToRenderQueue(PlaneRender);
+		this->AddToRenderQueue(PlaneRender);
 		//this->AddToRenderQueue(Ak47Render);
 
 		//for (TerraPGE::Renderable* Block : WorldCubes)

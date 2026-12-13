@@ -3,18 +3,7 @@
 #include "Math.h"
 #include "Texture.h"
 #include "Materials.h"
-
-// this is GPU style (typically SoA) vertex data, where each vertex has its own attributes
-struct Vertex
-{
-	Vec4 Points[3] = {};
-	Vec3 Normals[3] = {};
-	Vec3 VertexNormals[3] = {};
-	Vec3 VertexPositions[4] = {};
-	Vec3 Col = Vec3(255, 0, 0);
-	TextureCoords TexCoords[3] = {};
-};
-
+#include <cassert>
 
 
 struct VertexBuffer
@@ -466,6 +455,14 @@ struct TransformedVertexBuffer
 	{
 		size_t offset = index * 3;
 
+		if (index == UINT32_MAX)
+			return
+		{
+			0.0f,
+			0.0f,
+			0.0f
+		};
+
 		return
 		{
 			TexCoords[offset],
@@ -507,13 +504,11 @@ struct TransformedVertexBuffer
 				_mm_mul_ps(_mm_loadu_ps(p + i), scale));
 		}
 
-		for (; i < Vertices.size(); i++)
+		for (; i < n; i += 4)
 		{
-			const size_t offset = i * 4;
-
-			p[offset] *= factor.x;
-			p[offset + 1] *= factor.y;
-			p[offset + 2] *= factor.z;
+			p[i] *= factor.x;
+			p[i + 1] *= factor.y;
+			p[i + 2] *= factor.z;
 		}
 	}
 
@@ -531,7 +526,13 @@ struct TransformedVertexBuffer
 			const size_t Offset = i * 4;
 			const float W = p[Offset + 3];
 
-			ReciprocalW[i] = 1.0f / W;
+			if (!std::isfinite(W) || W <= 0.000001f)
+			{
+				ReciprocalW[i] = 0.0f;
+				continue;
+			}
+			else
+				ReciprocalW[i] = 1.0f / W;
 
 			p[Offset] *= ReciprocalW[i];
 			p[Offset + 1] *= ReciprocalW[i];
@@ -700,13 +701,11 @@ struct TransformedVertexBuffer
 				_mm_add_ps(_mm_loadu_ps(p + i), translation));
 		}
 
-		for (; i < Vertices.size(); i++)
+		for (; i < n; i +=  4)
 		{
-			const size_t vertexOffset = i * 4;
-
-			p[vertexOffset] += offset.x;
-			p[vertexOffset + 1] += offset.y;
-			p[vertexOffset + 2] += offset.z;
+			p[i] += offset.x;
+			p[i + 1] += offset.y;
+			p[i + 2] += offset.z;
 		}
 	}
 
@@ -727,13 +726,11 @@ struct TransformedVertexBuffer
 				_mm256_add_ps(_mm256_loadu_ps(p + i), translation));
 		}
 
-		for (; i < Vertices.size(); i++)
+		for (; i < n; i += 4)
 		{
-			const size_t vertexOffset = i * 4;
-
-			p[vertexOffset] += offset.x;
-			p[vertexOffset + 1] += offset.y;
-			p[vertexOffset + 2] += offset.z;
+			p[i] += offset.x;
+			p[i + 1] += offset.y;
+			p[i + 2] += offset.z;
 		}
 	}
 
@@ -841,18 +838,16 @@ struct TransformedVertexBuffer
 			_mm_storeu_ps(p + i, result);
 		}
 
-		for (; i < Vertices.size(); i++)
+		for (; i < n; i += 4)
 		{
-			const size_t offset = i * 4;
-
-			const float x = p[offset];
-			const float y = p[offset + 1];
-			const float z = p[offset + 2];
-			const float w = p[offset + 3];
+			const float x = p[i];
+			const float y = p[i + 1];
+			const float z = p[i + 2];
+			const float w = p[i + 3];
 
 			for (int column = 0; column < 4; column++)
 			{
-				p[offset + column] =
+				p[i + column] =
 					x * matrix._matrix[0][column] +
 					y * matrix._matrix[1][column] +
 					z * matrix._matrix[2][column] +
@@ -921,8 +916,7 @@ struct TransformedVertexBuffer
 			result = _mm256_add_ps(result, _mm256_mul_ps(
 				z, _mm256_set1_ps(matrix._matrix[2][column])));
 
-			return _mm256_add_ps(result,
-				_mm256_set1_ps(matrix._matrix[3][column]));
+			return result;
 		};
 
 		size_t i = 0;
@@ -995,8 +989,7 @@ struct TransformedVertexBuffer
 			result = _mm_add_ps(result, _mm_mul_ps(
 				z, _mm_set1_ps(matrix._matrix[2][column])));
 
-			return _mm_add_ps(result,
-				_mm_set1_ps(matrix._matrix[3][column]));
+			return result;
 		};
 
 		size_t i = 0;
@@ -1049,8 +1042,8 @@ struct TransformedVertexBuffer
 
 	void TransformNormals(const Matrix& matrix)
 	{
-		float* p = Vertices.data();
-		const size_t n = Vertices.size();
+		float* p = this->VertexNormals.data();
+		const size_t n = VertexNormals.size();
 
 		// Cache matrix coefficients
 		const float m00 = matrix._matrix[0][0];
@@ -1075,9 +1068,9 @@ struct TransformedVertexBuffer
 			const float y = p[i + 1];
 			const float z = p[i + 2];
 
-			p[i] = x * m00 + y * m10 + z * m20 + tx;
-			p[i + 1] = x * m01 + y * m11 + z * m21 + ty;
-			p[i + 2] = x * m02 + y * m12 + z * m22 + tz;
+			p[i] = x * m00 + y * m10 + z * m20;
+			p[i + 1] = x * m01 + y * m11 + z * m21;
+			p[i + 2] = x * m02 + y * m12 + z * m22;
 		}
 	}
 
@@ -1186,411 +1179,9 @@ struct TransformedVertexBuffer
 			Vertices[DestOffset + 3] = 1.0f;
 		}
 	}
-
-
-
 };
 
 
-struct SubMesh
-{
-	Material* material = nullptr;
-	uint32_t StartIndex = 0;
-	uint32_t Length = 0;
-	bool BackFaceCulling = true;
-};
-
-
-/*
-class Triangle
-{
-	public:
-	Triangle()
-	{
-		memset(Points.Points, 0, sizeof(Points.Points));
-		memset(Points.Normals, 0, sizeof(Points.Normals));
-	}
-
-
-	Triangle(const Vec3& P1, const Vec3& P2, const Vec3& P3)
-	{
-		this->Points.Points[0] = P1;
-		this->Points.Points[1] = P2;
-		this->Points.Points[2] = P3;
-	}
-
-
-	Triangle(const Triangle& B)
-	{
-		*this = B;
-	}
-
-
-	void Translate(const Vec3& Value)
-	{
-		this->Points.Points[0] += Value;
-		this->Points.Points[1] += Value;
-		this->Points.Points[2] += Value;
-	}
-
-
-	const void Translated(Triangle* Out, const Vec3& Value)
-	{
-		Out->Points.Points[0] = this->Points.Points[0] + Value;
-		Out->Points.Points[1] = this->Points.Points[1] + Value;
-		Out->Points.Points[2] = this->Points.Points[2] + Value;
-	}
-
-
-	void Scale(const Vec3& Value)
-	{
-		this->Points.Points[0] *= Value;
-		this->Points.Points[1] *= Value;
-		this->Points.Points[2] *= Value;
-	}
-
-
-	const void Scaled(Triangle* Out, const Vec3& Value)
-	{
-		Out->Points.Points[0] = this->Points.Points[0] * Value;
-		Out->Points.Points[1] = this->Points.Points[1] * Value;
-		Out->Points.Points[2] = this->Points.Points[2] * Value;
-	}
-
-
-	void Rotate(const Matrix& Rot)
-	{
-		this->Points.Points[0] *= Rot;
-		this->Points.Points[1] *= Rot;
-		this->Points.Points[2] *= Rot;
-	}
-
-
-	const void Rotated(Triangle* Out, const Matrix& Rot)
-	{
-		Out->Points.Points[0] = this->Points.Points[0] * Rot;
-		Out->Points.Points[1] = this->Points.Points[1] * Rot;
-		Out->Points.Points[2] = this->Points.Points[2] * Rot;
-	}
-
-	
-	void ApplyMatrix(const Matrix& MatToApply)
-	{
-		this->Points.Points[0] *= MatToApply;
-		this->Points.Points[1] *= MatToApply;
-		this->Points.Points[2] *= MatToApply;
-	}
-
-
-	void ApplyPerspectiveDivide()
-	{
-		this->Points.TexCoords[0].CorrectPerspective(this->Points.Points[0].w);
-		this->Points.TexCoords[1].CorrectPerspective(this->Points.Points[1].w);
-		this->Points.TexCoords[2].CorrectPerspective(this->Points.Points[2].w);
-
-		this->Points.Points[0].CorrectPerspective();
-		this->Points.Points[1].CorrectPerspective();
-		this->Points.Points[2].CorrectPerspective();
-	}
-
-
-	const bool IsWindingCCW(const Vec4& a, const Vec4& b, const Vec4& c) const
-	{
-		Vec3 ab = (b / b.w).GetVec3() - (a / a.w).GetVec3();
-		Vec3 ac = (c / c.w).GetVec3() - (a / a.w).GetVec3();
-		Vec3 n = ab.Cross(ac);
-
-		return n.z >= 0;  // CCW in LH DX
-	}
-
-
-
-	int ClipAgainstPlane(const Vec3& PointOnPlane, const Vec3& PlaneNormalized, Triangle& Out1, Triangle& Out2, bool DebugClip = false)
-	{
-		// Attributes
-		Vec4 p0 = this->Points.Points[0];
-		Vec4 p1 = this->Points.Points[1];
-		Vec4 p2 = this->Points.Points[2];
-
-		TextureCoords& t0 = this->Points.TexCoords[0];
-		TextureCoords& t1 = this->Points.TexCoords[1];
-		TextureCoords& t2 = this->Points.TexCoords[2];
-		//
-
-		// Attribute storage
-		Vec4* InsidePoints[3] = {};
-		Vec4* OutsidePoints[3] = {};
-		TextureCoords* InsideTex[3] = {};
-		TextureCoords* OutsideTex[3] = {};
-		//
-
-		float PlanePointDot = PlaneNormalized.Dot(PointOnPlane);
-		float dist0 = PlaneNormalized.Dot(p0) - PlanePointDot;
-		float dist1 = PlaneNormalized.Dot(p1) - PlanePointDot;
-		float dist2 = PlaneNormalized.Dot(p2) - PlanePointDot;
-		int InsideCount = 0;
-		int OutsideCount = 0;
-		int InsideTexCount = 0;
-		int OutsideTexCount = 0;
-
-		if (dist0 >= 0)
-		{
-			InsidePoints[InsideCount++] = &p0; 
-			InsideTex[InsideTexCount++] = &t0;
-		}
-		else
-		{
-			OutsidePoints[OutsideCount++] = &p0; 
-			OutsideTex[OutsideTexCount++] = &t0;
-		}
-
-		if (dist1 >= 0)
-		{
-			InsidePoints[InsideCount++] = &p1; 
-			InsideTex[InsideTexCount++] = &t1;
-		}
-		else
-		{
-			OutsidePoints[OutsideCount++] = &p1; 
-			OutsideTex[OutsideTexCount++] = &t1;
-		}
-
-		if (dist2 >= 0)
-		{
-			InsidePoints[InsideCount++] = &p2; 
-			InsideTex[InsideTexCount++] = &t2;
-		}
-		else
-		{
-			OutsidePoints[OutsideCount++] = &p2; 
-			OutsideTex[OutsideTexCount++] = &t2;
-		}
-
-		int Count = 0;
-
-		if (InsideCount == 3)
-		{
-			Out1 = *this;
-			Count = 1;
-		}
-		else if (InsideCount == 1)
-		{
-			Out1 = *this;
-
-			if (DebugClip)
-			{
-				Out1.Points.Col = Vec3(0, 0, 255);
-				Out1.OverrideTextureColor = true;
-			}
-
-			Out1.Points.Points[0] = *InsidePoints[0];
-			Out1.Points.TexCoords[0] = *InsideTex[0];
-
-			float t = 0.0f;
-			Out1.Points.Points[1] = InsidePoints[0]->CalculateIntersectionPoint(*OutsidePoints[0], PointOnPlane, PlaneNormalized, &t);
-			Out1.Points.TexCoords[1] = InsideTex[0]->Lerp(*OutsideTex[0], t);
-
-			Out1.Points.Points[2] = InsidePoints[0]->CalculateIntersectionPoint(*OutsidePoints[1], PointOnPlane, PlaneNormalized, &t);
-			Out1.Points.TexCoords[2] = InsideTex[0]->Lerp(*OutsideTex[1], t);
-
-			Count = 1;
-		}
-		else if (InsideCount == 2)
-		{
-			Out1 = *this;
-			Out2 = *this;
-
-			if (DebugClip)
-			{
-				Out1.Points.Col = Vec3(0, 255, 0);
-				Out1.OverrideTextureColor = true;
-				Out2.Points.Col = Vec3(255, 0, 0);
-				Out2.OverrideTextureColor = true;
-			}
-
-
-			Out1.Points.Points[0] = *InsidePoints[0];
-			Out1.Points.Points[1] = *InsidePoints[1];
-			Out1.Points.TexCoords[0] = *InsideTex[0];
-			Out1.Points.TexCoords[1] = *InsideTex[1];
-
-			float t = 0.0f;
-			Out1.Points.Points[2] = InsidePoints[0]->CalculateIntersectionPoint(*OutsidePoints[0], PointOnPlane, PlaneNormalized, &t);
-			Out1.Points.TexCoords[2] = InsideTex[0]->Lerp(*OutsideTex[0], t);
-
-			Out2.Points.Points[0] = *InsidePoints[1];
-			Out2.Points.Points[1] = Out1.Points.Points[2];
-			Out2.Points.TexCoords[0] = *InsideTex[1];
-			Out2.Points.TexCoords[1] = Out1.Points.TexCoords[2];
-
-			Out2.Points.Points[2] = InsidePoints[1]->CalculateIntersectionPoint(*OutsidePoints[0], PointOnPlane, PlaneNormalized, &t);
-			Out2.Points.TexCoords[2] = InsideTex[1]->Lerp(*OutsideTex[0], t);
-
-			Count = 2;
-		}
-
-		return Count;
-	}
-
-
-	int ClipAgainstPlane(const Vec4& plane, Triangle& Out1, Triangle& Out2, bool DebugClip) const
-	{
-		// Attributes to interp
-		Vec4 in[3] = { Points.Points[0], Points.Points[1], Points.Points[2] };
-		Vec4 world[3] = { WorldSpaceVerts.Points[0], WorldSpaceVerts.Points[1], WorldSpaceVerts.Points[2] };
-		Vec3 Normals[3] = { Points.VertexNormals[0], Points.VertexNormals[1], Points.VertexNormals[2] };
-
-		float w[3] = { Points.Points[0].w, Points.Points[1].w, Points.Points[2].w }; // store original w
-		float d[3];
-		bool inside[3];
-
-		int inCount = 0;
-		for (int i = 0; i < 3; i++)
-		{
-			d[i] = plane.Dot(in[i]);
-			inside[i] = d[i] >= 0.0f;
-			if (inside[i]) inCount++;
-		}
-
-		if (inCount == 0) return 0;
-
-		auto IntersectPos = [&](int a, int b)
-		{
-			return d[a] / (d[a] - d[b]);
-		};
-
-		auto InterpolatePos = [&](int a, int b, Vec4* Inside, float t)
-		{
-			Vec4 pos = Inside[a] + (Inside[b] - Inside[a]) * t;
-
-			// Interpolate w
-			pos.w = w[a] + (w[b] - w[a]) * t;
-
-			return pos;
-		};
-
-		auto InterpolateVec3 = [&](int a, int b, Vec3* Inside, float t)
-		{
-				Vec3 pos = Inside[a] + (Inside[b] - Inside[a]) * t;
-				return pos;
-		};
-
-		Vec4 outPos[4];
-		Vec4 outWorld[4];
-		Vec3 outNormal[4];
-
-		int outCount = 0;
-
-		for (int i = 0; i < 3; i++)
-		{
-			int j = (i + 1) % 3;
-
-			if (inside[i])
-			{
-				outPos[outCount] = in[i];
-				outWorld[outCount] = world[i];
-				outNormal[outCount] = Normals[i];
-				outCount++;
-			}
-
-			if (inside[i] ^ inside[j])
-			{
-				float t = IntersectPos(i, j);
-				outPos[outCount] = InterpolatePos(i, j, in, t);
-				outWorld[outCount] = InterpolatePos(i, j, world, t);
-				outNormal[outCount] = InterpolateVec3(i, j, Normals, t);
-				outCount++;
-			}
-		}
-
-		if (outCount == 3)
-		{
-			Out1 = *this;
-			Out1.Points.Points[0] = outPos[0];
-			Out1.Points.Points[1] = outPos[1];
-			Out1.Points.Points[2] = outPos[2];
-			Out1.Points.Normals[0] = outNormal[0];
-			Out1.Points.Normals[1] = outNormal[1];
-			Out1.Points.Normals[2] = outNormal[2];
-			Out1.WorldSpaceVerts.Points[0] = outWorld[0];
-			Out1.WorldSpaceVerts.Points[1] = outWorld[1];
-			Out1.WorldSpaceVerts.Points[2] = outWorld[2];
-
-			if (DebugClip && this->OverrideTextureColor != true)
-			{
-				bool Same = true;
-
-				for (int i = 0; i < 3; i++)
-				{
-					if (!(Points.Points[i].GetVec3() == Out1.Points.Points[i].GetVec3()))
-					{
-						Same = false;
-						break;
-					}
-				}
-
-				if (!Same)
-				{
-					Out1.Points.Col = Vec3(0, 255, 0);
-					Out1.OverrideTextureColor = true;
-				}
-			}
-
-			return 1;
-		}
-
-		if (outCount == 4)
-		{
-			Out1 = *this;
-			Out1.Points.Points[0] = outPos[0];
-			Out1.Points.Points[1] = outPos[1];
-			Out1.Points.Points[2] = outPos[2];
-			Out1.Points.Normals[0] = outNormal[0];
-			Out1.Points.Normals[1] = outNormal[1];
-			Out1.Points.Normals[2] = outNormal[2];
-			Out1.WorldSpaceVerts.Points[0] = outWorld[0];
-			Out1.WorldSpaceVerts.Points[1] = outWorld[1];
-			Out1.WorldSpaceVerts.Points[2] = outWorld[2];
-
-			Out2 = *this;
-			Out2.Points.Points[0] = outPos[0];
-			Out2.Points.Points[1] = outPos[2];
-			Out2.Points.Points[2] = outPos[3];
-			Out2.Points.Normals[0] = outNormal[0];
-			Out2.Points.Normals[1] = outNormal[2];
-			Out2.Points.Normals[2] = outNormal[3];
-			Out2.WorldSpaceVerts.Points[0] = outWorld[0];
-			Out2.WorldSpaceVerts.Points[1] = outWorld[2];
-			Out2.WorldSpaceVerts.Points[2] = outWorld[3];
-
-			if (DebugClip)
-			{
-				Out1.Points.Col = Vec3(255, 0, 0);
-				Out1.OverrideTextureColor = true;
-				Out2.Points.Col = Vec3(0, 0, 255);
-				Out2.OverrideTextureColor = true;
-			}
-
-			return 2;
-		}
-
-		return 0;
-	}
-
-
-	Vertex Points;
-	Vertex WorldSpaceVerts = {};
-
-	Vec3 FaceNormal = Vec3();
-
-	Material* Material;
-
-	bool OverrideTextureColor = false;
-};
-*/
-
-
-// needs renamed to TRIANGLE_VIEW to cause less confusion
 struct Triangle
 {
 	static constexpr uint32_t InvalidIndex = UINT32_MAX;
@@ -1602,7 +1193,9 @@ struct Triangle
 			uint32_t V1, V2, V3;
 		};
 
-		uint32_t VertexIndices[3];
+		uint32_t VertexIndices[3] = {
+			InvalidIndex, InvalidIndex, InvalidIndex
+		};
 	};
 
 	union
@@ -1612,7 +1205,9 @@ struct Triangle
 			uint32_t N1, N2, N3;
 		};
 
-		uint32_t NormalIndices[3];
+		uint32_t NormalIndices[3] = {
+			InvalidIndex, InvalidIndex, InvalidIndex
+		};
 	};
 
 	union
@@ -1622,7 +1217,9 @@ struct Triangle
 			uint32_t T1, T2, T3;
 		};
 
-		uint32_t TextureIndices[3];
+		uint32_t TextureIndices[3] = {
+			InvalidIndex, InvalidIndex, InvalidIndex
+		};
 	};
 
 	Triangle()
@@ -1632,7 +1229,7 @@ struct Triangle
 		T1 = T2 = T3 = InvalidIndex;
 	}
 
-	Vec3 Color = Vec3(255.0f, 0.0f, 0.0f);
+	Vec3 Color = Vec3(0.0f, 0.0f, 0.0f);
 	bool OverrideTextureColor = false;
 
 
@@ -1641,6 +1238,9 @@ struct Triangle
 		this->V1 = _v1;
 		this->V2 = _v2;
 		this->V3 = _v3;
+
+		N1 = N2 = N3 = InvalidIndex;
+		T1 = T2 = T3 = InvalidIndex;
 	}
 
 
@@ -1845,6 +1445,7 @@ struct Triangle
 		Vec4 WorldPosition;
 	};
 
+
 	static int ClipAgainstPlane(
 		const Vec4& Plane,
 		const ClipVertex* Input,
@@ -1860,25 +1461,30 @@ struct Triangle
 			const float DistanceA = Plane.Dot(Input[i].Position);
 			const float DistanceB = Plane.Dot(Input[j].Position);
 
-			const bool InsideA = DistanceA >= 0.0f;
-			const bool InsideB = DistanceB >= 0.0f;
+			constexpr float ClipEpsilon = 1e-6f;
+
+			const bool InsideA = DistanceA >= -ClipEpsilon;
+			const bool InsideB = DistanceB >= -ClipEpsilon;
 
 			if (InsideA)
-			{
 				Output[OutputCount++] = Input[i];
-			}
 
-			if (InsideA != InsideB)
+			const bool CrossesPlane = (DistanceA < -ClipEpsilon && DistanceB > ClipEpsilon) ||
+									  (DistanceA > ClipEpsilon && DistanceB < -ClipEpsilon);
+
+			if (CrossesPlane)
 			{
 				const float T = DistanceA / (DistanceA - DistanceB);
 
 				ClipVertex NewVertex =
 				{
-					Input[i].Position + (Input[j].Position - Input[i].Position) * T,
+					Input[i].Position + (Input[j].Position - Input[i].Position) * T, 
 					Input[i].Normal + (Input[j].Normal - Input[i].Normal) * T,
 					Input[i].TexCoord.Lerp(Input[j].TexCoord, T),
 					Input[i].WorldPosition + (Input[j].WorldPosition - Input[i].WorldPosition) * T
 				};
+
+				const float IntersectionDistance = Plane.Dot(NewVertex.Position);
 
 				Output[OutputCount++] = NewVertex;
 			}
@@ -1888,12 +1494,15 @@ struct Triangle
 	}
 };
 
+
 struct TriangleGeometry
 {
 	Vec3 v1;
 	Vec3 v2;
 	Vec3 v3;
 };
+
+
 
 
 struct ObjectFileCommand
@@ -1934,30 +1543,34 @@ public:
 	ObjectFileCommand ParseLine()
 	{
 		ObjectFileCommand Cmd;
-
+		
 		if (!ifs.eof())
 		{
 			char Line[128];
-			char Unused;
 			std::istringstream SS;
 
 			ifs.getline(Line, 128);
-
 			SS = std::istringstream(Line);
 
-			std::string command;
-			SS >> command;
+			SS >> Cmd.Command;
 
-			// get args 
-			// return command + args
-			Cmd.Command = command;
-			Cmd.Args = SS.str();
+			// Get everything remaining after the command.
+			std::getline(SS >> std::ws, Cmd.Args);
 
 			return Cmd;
 		}
 
 		return Cmd;
 	}
+};
+
+
+struct SubMesh
+{
+	Material* material = nullptr;
+	uint32_t StartIndex = 0;
+	uint32_t Length = 0;
+	bool BackFaceCulling = true;
 };
 
 
@@ -2282,6 +1895,7 @@ public:
 			{
 				std::vector<std::string> Indices;
 				std::string IndexStr;
+
 				while (SS >> IndexStr)
 				{
 					if (IndexStr[0] == 'f')
@@ -2298,7 +1912,7 @@ public:
 						std::stringstream IndexSS(Indices[i]);
 						std::string IndexPart;
 
-						int vertexIndex = 0, texCoordIndex = 0, normalIndex = 0;
+						int vertexIndex = Triangle::InvalidIndex, texCoordIndex = Triangle::InvalidIndex, normalIndex = Triangle::InvalidIndex;
 
 						if (std::getline(IndexSS, IndexPart, '/'))
 						{
@@ -2318,7 +1932,7 @@ public:
 						if (texCoordIndex >= 0)
 							Tmp.TextureIndices[i] = texCoordIndex;
 						else
-							Tmp.TextureIndices[i] = UINT32_MAX;
+							Tmp.TextureIndices[i] = Triangle::InvalidIndex;
 
 						if (std::getline(IndexSS, IndexPart, '/'))
 						{
@@ -2626,3 +2240,4 @@ namespace PrimitiveMeshes
 
 	};
 };
+
