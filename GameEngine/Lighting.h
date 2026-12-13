@@ -3,8 +3,9 @@
 #include "GameObject.h"
 
 //TODO
-// 1. Finish other lighting types
-// 2. add getters/setters to maintain vp mat (IsVpDirty)
+// Fix presets 
+// Add spotlights
+// Fix shadow mapping for point light
 
 enum class LightTypes
 {
@@ -22,80 +23,139 @@ public:
 
 	LightObject() = delete;
 
-	bool IsVpDirty = false;
+	bool IsVpDirty = true;
 
 
-//	static Vec3 DirToEuler(const Vec3& d_raw)
-//	{
-//		Vec3 d = d_raw.Normalized();
-//		float pitch = asinf(d.y);
-//		float yaw = atan2f(d.x, d.z);
-//		float roll = 0.0f;
-//		return Vec3(pitch, yaw, roll);
-//	}
+	LightObject(
+		Vec3 Pos,
+		Vec3 LightColor = Vec3(253, 251, 211),
+		float AmbientCoeff = 0.1f,
+		float DiffuseCoeff = 0.25f,
+		float SpecularCoeff = 0.5f,
+		float Near = 0.1f,
+		float Far = 100.0f)
+		: GameObject(Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Pos)
+	{
+		this->InitializeLight(LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff, Near, Far);
+		this->LightMesh = PrimitiveMeshes::CubeMesh;
+	}
+
+
+	LightObject(
+		Vec3 Pos,
+		Vec3 LightColor,
+		float AmbientCoeff,
+		float DiffuseCoeff,
+		float SpecularCoeff,
+		Mesh LightMesh,
+		float Near = 0.1f,
+		float Far = 100.0f)
+		: GameObject(Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Pos)
+	{
+		this->InitializeLight(LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff, Near, Far);
+		this->LightMesh = LightMesh;
+	}
 
 
 	virtual Vec3 GetLightDirection()
 	{
-		// Default: forward vector from transform
-		// Modify depending on your forward axis
 		return this->Transform.GetWorldForward().Normalized();
-	}
-
-
-	LightObject(Vec3 Pos, Vec3 LightColor, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff, float Near = 0.1f, float Far = 100.0f) : GameObject(Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Pos)
-	{
-		this->Color = LightColor;
-
-		this->AmbientCoeff = AmbientCoeff;
-		this->DiffuseCoeff = DiffuseCoeff;
-		this->SpecularCoeff = SpecularCoeff;
-
-		this->LightMesh = PrimitiveMeshes::CubeMesh;
-		
-		// TODO Fix this
-		//this->LightMesh.Materials.at(0)->AmbientColor = LightColor;
-		//this->LightMesh.Materials.at(0)->DiffuseColor = LightColor;
-		//this->LightMesh.Materials.at(0)->SpecularColor = LightColor;
-
-		this->Far = Far;
-		this->Near = Near;
-
-		this->Render = false;
-		this->IsVpDirty = true;
-	}
-
-
-	LightObject(Vec3 Pos, Vec3 LightDir, Vec3 LightColor, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff, Mesh LightMesh, float Near = 0.1f, float Far = 150.0f) : GameObject(Vec3(1.0f, 1.0f, 1.0f), Vec3(0, 0, 0), Pos)
-	{
-		this->Color = LightColor;
-
-		this->AmbientCoeff = AmbientCoeff;
-		this->DiffuseCoeff = DiffuseCoeff;
-		this->SpecularCoeff = SpecularCoeff;
-
-		this->LightMesh = LightMesh;
-
-		this->Far = Far;
-		this->Near = Near;
-		this->Render = false;
 	}
 
 
 	virtual void CalcVpMats() = 0;
 
-
 	virtual int SelectVpMat(Vec3 FragPos) = 0;
-
 
 	virtual Vec4 CalcNdc(Vec4 InterpolatedPos) = 0;
 
+	virtual __inline bool SampleShadowMap(
+		float* ShadowMap,
+		__int64 W,
+		__int64 H,
+		Vec3 WorldPos,
+		float* ShadowDepth,
+		float* ShadowMapDepth) = 0;
 
-	virtual __inline bool SampleShadowMap(float* ShadowMap, __int64 W, __int64 H, Vec3 WorldPos, float* ShadowDepth, float* ShadowMapDepth) = 0;
+
+	__inline void EnsureVpMats()
+	{
+		if (this->IsVpDirty)
+			this->CalcVpMats();
+	}
+
+
+	__inline void MarkVpDirty()
+	{
+		this->IsVpDirty = true;
+	}
+
+
+	__inline void SetColor(const Vec3& NewColor)
+	{
+		this->Color = NewColor;
+	}
+
+
+	__inline void SetAmbientCoeff(float NewAmb)
+	{
+		this->AmbientCoeff = NewAmb;
+	}
+
+
+	__inline void SetDiffuseCoeff(float NewDiff)
+	{
+		this->DiffuseCoeff = NewDiff;
+	}
+
+
+	__inline void SetSpecularCoeff(float NewSpec)
+	{
+		this->SpecularCoeff = NewSpec;
+	}
+
+
+	__inline void SetShadowMapBias(float NewBias)
+	{
+		this->ShadowMapBias = NewBias;
+	}
+
+
+	__inline void SetCastsShadows(bool NewValue)
+	{
+		this->CastsShadows = NewValue;
+	}
+
+
+	__inline void SetRender(bool NewValue)
+	{
+		this->Render = NewValue;
+	}
+
+
+	__inline void SetFar(float NewFar)
+	{
+		this->Far = NewFar;
+		this->MarkVpDirty();
+	}
+
+
+	__inline void SetNear(float NewNear)
+	{
+		this->Near = NewNear;
+		this->MarkVpDirty();
+	}
+
+
+	__inline void SetClipPlanes(float NewNear, float NewFar)
+	{
+		this->Near = NewNear;
+		this->Far = NewFar;
+		this->MarkVpDirty();
+	}
 
 
 	LightTypes Type = LightTypes::DirectionalLight;
-
 
 	Vec3 UpVector = Vec3(0, 1, 0);
 	Vec3 Color = Vec3(253, 251, 211);
@@ -107,177 +167,205 @@ public:
 	bool Render = false;
 	bool CastsShadows = false;
 
-	float AmbientCoeff = 0.1f;  // Lowest level of light possible (only the objects mat ambient color)
-	float SpecularCoeff = 0.5f; // How much the lights color will combine with the objects specular color
-	float DiffuseCoeff = 0.25f; // How much the light will combine with the objects diffuse mat color
+	float AmbientCoeff = 0.1f;
+	float SpecularCoeff = 0.5f;
+	float DiffuseCoeff = 0.25f;
 
-
-	__inline void SetAmbientCoeff(const float& NewAmb)
-	{
-		this->AmbientCoeff = NewAmb;
-	}
-
-
-	__inline void SetDiffuseCoeff(const float& NewDiff)
-	{
-		this->DiffuseCoeff = NewDiff;
-	}
-
-
-	__inline void SetSpecularCoeff(const float& NewSpec)
-	{
-		this->SpecularCoeff = NewSpec;
-	}
-
-
-	__inline void SetFar(const float& NewFar)
-	{
-		this->Far = NewFar;
-		this->IsVpDirty = true;
-	}
-
-
-	__inline void SetNear(const float& NewNear)
-	{
-		this->Near = NewNear;
-		this->IsVpDirty = true;
-	}
-
-	
 	float Far = 100.0f;
 	float Near = 0.1f;
+
+
+protected:
+
+	void InitializeLight(
+		Vec3 LightColor,
+		float AmbientCoeff,
+		float DiffuseCoeff,
+		float SpecularCoeff,
+		float Near,
+		float Far)
+	{
+		this->Color = LightColor;
+
+		this->AmbientCoeff = AmbientCoeff;
+		this->DiffuseCoeff = DiffuseCoeff;
+		this->SpecularCoeff = SpecularCoeff;
+
+		this->Near = Near;
+		this->Far = Far;
+
+		this->Render = false;
+		this->CastsShadows = false;
+		this->IsVpDirty = true;
+	}
 };
 
 
 class DirectionalLight : public LightObject
 {
-	float _lightDistane = 0.0f;
+	float _lightDistance = 50.0f;
+
+	float Left = -40.0f;
+	float Right = 40.0f;
+	float Top = 40.0f;
+	float Bottom = -40.0f;
+
+	Vec3 LightDirection = Vec3(0, -1, 0);
+	Vec3 CenterPoint = Vec3();
+
 
 public:
-	DirectionalLight() : LightObject(Vec3(), Vec3(255, 255, 255), 0.15f, 0.15f, 0.15f)
-	{
-		this->Left = -40.0f;
-		this->Right = 40.0f;
-		this->Top = 40.0f;
-		this->Bottom = -40.0f;
-		Vec3 CenterPoint = Vec3();
-		this->LightDirection = Vec3(0, 0, 0);
-		this->Type = LightTypes::DirectionalLight;
-		this->IsVpDirty = true;
-		this->CalcVpMats();
 
-		this->SetToSunlight();
+	DirectionalLight()
+		: DirectionalLight(
+			Vec3(0, -1, 0),
+			50.0f,
+			Vec3(255, 244, 220),
+			-40.0f, 40.0f,
+			-40.0f, 40.0f,
+			0.05f, 1.0f, 0.05f,
+			Vec3())
+	{
 	}
 
 
-	DirectionalLight(Vec3 LightDir, float LightDistance) : LightObject(Vec3(), Vec3(255, 255, 255), 0.15f, 0.15f, 0.15f)
+	DirectionalLight(
+		Vec3 LightDir,
+		float LightDistance,
+		Vec3 LightColor = Vec3(255, 244, 220),
+		float Left = -40.0f,
+		float Right = 40.0f,
+		float Bottom = -40.0f,
+		float Top = 40.0f,
+		float AmbientCoeff = 0.05f,
+		float DiffuseCoeff = 1.0f,
+		float SpecularCoeff = 0.05f,
+		Vec3 CenterPoint = Vec3())
+		: LightObject(CenterPoint, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff)
 	{
-		this->Left = -40.0f;
-		this->Right = 40.0f;
-		this->Top = 40.0f;
-		this->Bottom = -40.0f;
-		Vec3 CenterPoint = Vec3();
-		this->LightDirection = LightDir;
-		this->_lightDistane = LightDistance;
-		this->Type = LightTypes::DirectionalLight;
-		this->IsVpDirty = true;
-		this->CalcVpMats();
+		this->LightDirection = LightDir.Normalized();
+		this->_lightDistance = LightDistance;
 
-		this->SetToSunlight();
-	}
-
-
-	DirectionalLight(Vec3 LightDir, float LightDistance, Vec3 LightColor, float Left, float Right, float Bottom, float Top, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff, Vec3 CenterPoint = Vec3()) : LightObject(CenterPoint, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff)
-	{
 		this->Left = Left;
 		this->Right = Right;
-		this->Top = Bottom;
-		this->Bottom = Top;
+		this->Bottom = Bottom;
+		this->Top = Top;
+
 		this->CenterPoint = CenterPoint;
-		this->LightDirection = LightDir;
+
 		this->Type = LightTypes::DirectionalLight;
 		this->IsVpDirty = true;
-		this->CalcVpMats();
 	}
 
 
-	DirectionalLight(Vec3 LightDir, float LightDistance, Vec3 LightColor, float Left, float Right, float Bottom, float Top, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff, Mesh LightMesh, Vec3 CenterPoint = Vec3()) : LightObject(CenterPoint, LightDir, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff, LightMesh)
+	DirectionalLight(
+		Vec3 LightDir,
+		float LightDistance,
+		Vec3 LightColor,
+		float Left,
+		float Right,
+		float Bottom,
+		float Top,
+		float AmbientCoeff,
+		float DiffuseCoeff,
+		float SpecularCoeff,
+		Mesh LightMesh,
+		Vec3 CenterPoint = Vec3())
+		: LightObject(CenterPoint, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff, LightMesh)
 	{
-		this->IsVpDirty = true;
+		this->LightDirection = LightDir.Normalized();
+		this->_lightDistance = LightDistance;
+
 		this->Left = Left;
 		this->Right = Right;
-		this->Top = Bottom;
-		this->Bottom = Top;
+		this->Bottom = Bottom;
+		this->Top = Top;
+
 		this->CenterPoint = CenterPoint;
-		this->LightDirection = LightDir;
+
 		this->Type = LightTypes::DirectionalLight;
-		this->CalcVpMats();
-	}
-
-
-	DirectionalLight(Vec3 LightDir, float LightDistance, Vec3 LightColor, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff, Mesh LightMesh, Vec3 CenterPoint = Vec3()) : LightObject(CenterPoint, LightDir, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff, LightMesh)
-	{
 		this->IsVpDirty = true;
-		this->Left = -40.0f;
-		this->Right = 40.0f;
-		this->Top = 40.0f;
-		this->Bottom = -40.0f;
-		this->CenterPoint = CenterPoint;
-		this->LightDirection = LightDir;
-		this->Type = LightTypes::DirectionalLight;
-		this->CalcVpMats();
 	}
 
 
-	DirectionalLight(Vec3 LightDir, float LightDistance, Vec3 LightColor, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff, Vec3 CenterPoint = Vec3(0.0f, 0.0f, 0.0f)) : LightObject(Vec3(0, 0, 0), LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff)
+	__inline void SetLightDirection(const Vec3& NewDirection)
 	{
-		this->IsVpDirty = true;
-		this->Left = -40.0f;
-		this->Right = 40.0f;
-		this->Top = 40.0f;
-		this->Bottom = -40.0f;
-		this->_lightDistane = LightDistance;
-		this->CenterPoint = CenterPoint;
-		this->LightDirection = LightDir;
-		this->Type = LightTypes::DirectionalLight;
-		this->CalcVpMats();
+		this->LightDirection = NewDirection.Normalized();
+		this->MarkVpDirty();
 	}
 
 
-	void SetToSunlight()
+	__inline void SetLightDistance(float NewDistance)
 	{
-		this->Color = Vec3(255, 244, 220);
-		this->DiffuseCoeff = 1.0f;
-		this->SpecularCoeff = 0.05f;
-		this->AmbientCoeff = 0.05f;
+		this->_lightDistance = NewDistance;
+		this->MarkVpDirty();
 	}
 
 
-	void SetToOvercast()
+	__inline void SetCenterPoint(const Vec3& NewCenter)
 	{
-		this->Color = Vec3(210, 220, 255);
-		this->DiffuseCoeff = 0.55f;
-		this->SpecularCoeff = 0.2f;
-		this->AmbientCoeff = 0.15f;
+		this->CenterPoint = NewCenter;
+		this->MarkVpDirty();
 	}
 
 
-	void SetToMoonLight()
+	__inline void SetOrthoBounds(float NewLeft, float NewRight, float NewBottom, float NewTop)
 	{
-		this->Color = Vec3(130, 155, 220);
-		this->DiffuseCoeff = 0.12f;
-		this->SpecularCoeff = 0.15f;
-		this->AmbientCoeff = 0.02f;
+		this->Left = NewLeft;
+		this->Right = NewRight;
+		this->Bottom = NewBottom;
+		this->Top = NewTop;
+
+		this->MarkVpDirty();
+	}
+
+
+	__inline void SetToSunlight()
+	{
+		this->SetColor(Vec3(255, 244, 220));
+		this->SetDiffuseCoeff(1.0f);
+		this->SetSpecularCoeff(0.05f);
+		this->SetAmbientCoeff(0.05f);
+	}
+
+
+	__inline void SetToOvercast()
+	{
+		this->SetColor(Vec3(210, 220, 255));
+		this->SetDiffuseCoeff(0.55f);
+		this->SetSpecularCoeff(0.2f);
+		this->SetAmbientCoeff(0.15f);
+	}
+
+
+	__inline void SetToMoonLight()
+	{
+		this->SetColor(Vec3(130, 155, 220));
+		this->SetDiffuseCoeff(0.12f);
+		this->SetSpecularCoeff(0.15f);
+		this->SetAmbientCoeff(0.02f);
 	}
 
 
 	__inline void CalcVpMats() override
 	{
-		Vec3 lightPos = this->CenterPoint - this->LightDirection.Normalized() * this->_lightDistane;
-		Matrix LightViewMatrix = Matrix::CalcViewMatrix(lightPos, CenterPoint, Vec3(0, 1, 0));
-		Matrix LightProjectionMat = Matrix::CalcOrthoMatrix(Left, Right, Bottom, Top, Near, Far);
+		Vec3 LightPos = this->CenterPoint - this->LightDirection * this->_lightDistance;
+
+		Matrix LightViewMatrix = Matrix::CalcViewMatrix(
+			LightPos,
+			this->CenterPoint,
+			Vec3(0, 1, 0));
+
+		Matrix LightProjectionMat = Matrix::CalcOrthoMatrix(
+			this->Left,
+			this->Right,
+			this->Bottom,
+			this->Top,
+			this->Near,
+			this->Far);
 
 		this->VpMatrices[0] = LightViewMatrix * LightProjectionMat;
+
 		this->IsVpDirty = false;
 	}
 
@@ -290,48 +378,64 @@ public:
 
 	Matrix GetViewMatrix()
 	{
-		Vec3 lightPos = this->CenterPoint - this->LightDirection.Normalized() * this->_lightDistane;
-		return Matrix::CalcViewMatrix(lightPos, CenterPoint, Vec3(0, 1, 0));
+		Vec3 LightPos = this->CenterPoint - this->LightDirection * this->_lightDistance;
+
+		return Matrix::CalcViewMatrix(
+			LightPos,
+			this->CenterPoint,
+			Vec3(0, 1, 0));
 	}
 
 
 	Matrix GetProjectionMatrix()
 	{
-		return Matrix::CalcOrthoMatrix(Left, Right, Bottom, Top, Near, Far);
+		return Matrix::CalcOrthoMatrix(
+			this->Left,
+			this->Right,
+			this->Bottom,
+			this->Top,
+			this->Near,
+			this->Far);
 	}
 
 
-	__inline bool SampleShadowMap(float* ShadowMap, __int64 W, __int64 H, Vec3 WorldPos, float* ShadowDepth, float* ShadowMapDepth) override
+	__inline bool SampleShadowMap(
+		float* ShadowMap,
+		__int64 W,
+		__int64 H,
+		Vec3 WorldPos,
+		float* ShadowDepth,
+		float* ShadowMapDepth) override
 	{
-		this->CalcVpMats();
+		this->EnsureVpMats();
 
-		// Transform interpolated world position to light clip-space
 		Vec4 LightClip = Vec4(WorldPos, 1.0f) * this->VpMatrices[0];
 
-		// Divide by W, map to shadow map
-		Vec3 ShadowUV;
-
-		float invW = 1.0f / LightClip.w;
-
-		ShadowUV.x = LightClip.x * invW;
-		ShadowUV.y = LightClip.y * invW;
-		ShadowUV.z = LightClip.z * invW;
-
-		// NDC x,y -> [-1,1] -> [0,1]
-		ShadowUV.x = ShadowUV.x * 0.5f + 0.5f;
-		ShadowUV.y = ShadowUV.y * 0.5f + 0.5f; // flip Y
-
-		if ((ShadowUV.x < 0 || ShadowUV.x > 1) || ((ShadowUV.y < 0 || ShadowUV.y > 1)))
+		if (!std::isfinite(LightClip.w) || LightClip.w <= 0.000001f)
 			return false;
 
-		int ShadowX = int(ShadowUV.x * W);
-		int ShadowY = int(ShadowUV.y * H);
+		float InvW = 1.0f / LightClip.w;
 
-		// 5. Sample shadow map
+		Vec3 ShadowUV;
+
+		ShadowUV.x = LightClip.x * InvW;
+		ShadowUV.y = LightClip.y * InvW;
+		ShadowUV.z = LightClip.z * InvW;
+
+		ShadowUV.x = ShadowUV.x * 0.5f + 0.5f;
+		ShadowUV.y = ShadowUV.y * 0.5f + 0.5f;
+
+		if (ShadowUV.x < 0.0f || ShadowUV.x >= 1.0f ||
+			ShadowUV.y < 0.0f || ShadowUV.y >= 1.0f ||
+			ShadowUV.z < 0.0f || ShadowUV.z > 1.0f)
+			return false;
+
+		int ShadowX = (int)(ShadowUV.x * W);
+		int ShadowY = (int)(ShadowUV.y * H);
+
 		int MapIdx = ContIdx(ShadowX, ShadowY, W);
 
-		// TODO BAD INTERP     Renderer::ShadowMap[MapIdx]
-		*ShadowMapDepth = ShadowMap[MapIdx] + ShadowMapBias;
+		*ShadowMapDepth = ShadowMap[MapIdx] + this->ShadowMapBias;
 		*ShadowDepth = ShadowUV.z;
 
 		return *ShadowDepth > *ShadowMapDepth;
@@ -343,85 +447,264 @@ public:
 		return 0;
 	}
 
+
 	Vec4 CalcNdc(Vec4 InterpolatedPos) override
 	{
-		int idx = this->SelectVpMat(InterpolatedPos);
+		this->EnsureVpMats();
 
-	    InterpolatedPos *= this->VpMatrices[idx];
+		InterpolatedPos *= this->VpMatrices[0];
 		InterpolatedPos.CorrectPerspective();
 
 		return InterpolatedPos;
 	}
+};
 
-private:
-	float Left = -40.0f;
-	float Right = 40.0f;
-	float Top = 40.0f;
-	float Bottom = -40.0f;
-	Vec3 LightDirection = Vec3();
-	Vec3 CenterPoint = Vec3();
 
+enum class DefaultPointLightPresets
+{
+	CandleLight = 0,
+	FireLight = 1,
+	StreetLamp = 2,
+	CarHeadlight = 3,
+	CarTaillight = 4,
+	Flashlight = 5,
+	LEDLight = 6,
 };
 
 
 class PointLight : public LightObject
 {
-	public:
-	float ConstantAttenuation = 0.0f;
+public:
+
+	float ConstantAttenuation = 1.0f;
 	float LinearAttenuation = 0.0f;
 	float QuadraticAttenuation = 0.0f;
 	float Radius = 0.25f;
 
-	PointLight() : LightObject(Vec3(), Vec3(255, 255, 255), 0.15f, 0.15f, 0.15f)
+
+	PointLight()
+		: PointLight(
+			Vec3(),
+			Vec3(255, 255, 255),
+			0.25f,
+			DefaultPointLightPresets::LEDLight)
 	{
-		this->ConstantAttenuation = 0.0f;
-		this->LinearAttenuation = 0.0f;
-		this->QuadraticAttenuation = 0.0f;
+	}
+
+
+	PointLight(
+		Vec3 Pos,
+		Vec3 LightColor = Vec3(255, 255, 255),
+		float Radius = 0.25f)
+		: LightObject(Pos, LightColor, 0.05f, 1.0f, 0.5f)
+	{
+		this->Radius = Radius;
 		this->LightMesh = PrimitiveMeshes::Sphere(0.5f, 20, 20);
 		this->Type = LightTypes::PointLight;
+
+		this->SetAttenuation(1.0f, 0.0f, 0.0f);
+	}
+
+
+	PointLight(
+		Vec3 Pos,
+		Vec3 LightColor,
+		float Radius,
+		DefaultPointLightPresets Preset)
+		: PointLight(Pos, LightColor, Radius)
+	{
+		this->SetPreset(Preset);
+	}
+
+
+	PointLight(
+		Vec3 Pos,
+		Vec3 LightColor,
+		float ConstantAttenuation,
+		float LinearAttenuation,
+		float QuadraticAttenuation,
+		float AmbientCoeff = 0.05f,
+		float DiffuseCoeff = 1.0f,
+		float SpecularCoeff = 0.5f)
+		: LightObject(Pos, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff)
+	{
 		this->Radius = 0.25f;
-	}
-
-	PointLight(Vec3 Pos, Vec3 LightColor, float Radius, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff) : LightObject(Pos, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff)
-	{
-
-	}
-
-	PointLight(Vec3 Pos, Vec3 LightColor, float ConstantAttenuation, float LinearAttenuation, float QuadraticAttenuation, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff) : LightObject(Pos, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff)
-	{
-		this->ConstantAttenuation = ConstantAttenuation;
-		this->LinearAttenuation = LinearAttenuation;
-		this->QuadraticAttenuation = QuadraticAttenuation;
 		this->LightMesh = PrimitiveMeshes::Sphere(0.5f, 20, 20);
 		this->Type = LightTypes::PointLight;
+
+		this->SetAttenuation(
+			ConstantAttenuation,
+			LinearAttenuation,
+			QuadraticAttenuation);
 	}
 
-	float Attenuate(float Dist)
+
+	__inline void SetAttenuation(
+		float NewConstant,
+		float NewLinear,
+		float NewQuadratic)
 	{
-		return 1.0f / (this->ConstantAttenuation + this->LinearAttenuation * Dist + this->QuadraticAttenuation * Dist * Dist);
+		this->ConstantAttenuation = NewConstant;
+		this->LinearAttenuation = NewLinear;
+		this->QuadraticAttenuation = NewQuadratic;
+	}
+
+
+	__inline void SetConstantAttenuation(float NewValue)
+	{
+		this->ConstantAttenuation = NewValue;
+	}
+
+
+	__inline void SetLinearAttenuation(float NewValue)
+	{
+		this->LinearAttenuation = NewValue;
+	}
+
+
+	__inline void SetQuadraticAttenuation(float NewValue)
+	{
+		this->QuadraticAttenuation = NewValue;
+	}
+
+
+	__inline void SetRadius(float NewRadius)
+	{
+		this->Radius = NewRadius;
+	}
+
+
+	__inline void SetPreset(DefaultPointLightPresets Preset)
+	{
+		switch (Preset)
+		{
+		case DefaultPointLightPresets::CandleLight:
+		{
+			this->SetAttenuation(1.0f, 0.35f, 0.44f);
+			this->SetAmbientCoeff(0.02f);
+			this->SetDiffuseCoeff(1.0f);
+			this->SetSpecularCoeff(0.1f);
+			break;
+		}
+
+		case DefaultPointLightPresets::FireLight:
+		{
+			this->SetAttenuation(1.0f, 0.22f, 0.20f);
+			this->SetColor(Vec3(255, 105, 30));
+			this->SetAmbientCoeff(0.03f);
+			this->SetDiffuseCoeff(1.0f);
+			this->SetSpecularCoeff(0.15f);
+			break;
+		}
+
+		case DefaultPointLightPresets::StreetLamp:
+		{
+			this->SetAttenuation(1.0f, 0.09f, 0.032f);
+			this->SetColor(Vec3(255, 225, 175));
+			this->SetAmbientCoeff(0.04f);
+			this->SetDiffuseCoeff(1.0f);
+			this->SetSpecularCoeff(0.25f);
+			break;
+		}
+
+		case DefaultPointLightPresets::CarHeadlight:
+		{
+			this->SetAttenuation(1.0f, 0.035f, 0.012f);
+			this->SetColor(Vec3(255, 250, 235));
+			this->SetAmbientCoeff(0.01f);
+			this->SetDiffuseCoeff(1.0f);
+			this->SetSpecularCoeff(0.4f);
+			break;
+		}
+
+		case DefaultPointLightPresets::CarTaillight:
+		{
+			this->SetAttenuation(1.0f, 0.12f, 0.08f);
+			this->SetColor(Vec3(255, 15, 10));
+			this->SetAmbientCoeff(0.01f);
+			this->SetDiffuseCoeff(1.0f);
+			this->SetSpecularCoeff(0.15f);
+			break;
+		}
+
+		case DefaultPointLightPresets::Flashlight:
+		{
+			this->SetAttenuation(1.0f, 0.025f, 0.008f);
+			this->SetColor(Vec3(255, 255, 245));
+			this->SetAmbientCoeff(0.01f);
+			this->SetDiffuseCoeff(1.0f);
+			this->SetSpecularCoeff(0.5f);
+			break;
+		}
+
+		case DefaultPointLightPresets::LEDLight:
+		{
+			this->SetAttenuation(1.0f, 0.07f, 0.025f);
+			this->SetColor(Vec3(235, 245, 255));
+			this->SetAmbientCoeff(0.02f);
+			this->SetDiffuseCoeff(1.0f);
+			this->SetSpecularCoeff(0.3f);
+			break;
+		}
+		}
+	}
+
+
+	__inline float Attenuate(float Dist)
+	{
+		float Denominator =
+			this->ConstantAttenuation +
+			this->LinearAttenuation * Dist +
+			this->QuadraticAttenuation * Dist * Dist;
+
+		if (Denominator <= 0.000001f)
+			return 0.0f;
+
+		return 1.0f / Denominator;
 	}
 
 
 	__inline void CalcVpMats() override
 	{
-		Matrix Persp = Matrix::CalcPerspectiveMatrix(90.0f, 1.0f, this->Far, this->Near);
+		Matrix Persp = Matrix::CalcPerspectiveMatrix(
+			90.0f,
+			1.0f,
+			this->Far,
+			this->Near);
 
 		Vec3 LightPos = this->Transform.GetLocalPosition();
 
-		this->VpMatrices[0] = Matrix::CalcViewMatrix(LightPos,  LightPos + Vec3(1, 0, 0), Vec3(0, -1, 0)) * Persp;  // + X
-		this->VpMatrices[1] = Matrix::CalcViewMatrix(LightPos,  LightPos + Vec3(-1, 0, 0), Vec3(0, -1, 0)) * Persp; // - X
-		this->VpMatrices[2] = Matrix::CalcViewMatrix(LightPos,  LightPos + Vec3(0, 1, 0), Vec3(0, 0, 1)) * Persp;   // + Y
-		this->VpMatrices[3] = Matrix::CalcViewMatrix(LightPos,  LightPos + Vec3(0, -1, 0), Vec3(0, 0, -1)) * Persp; // - Y
-		this->VpMatrices[4] = Matrix::CalcViewMatrix(LightPos,  LightPos + Vec3(0, 0, 1), Vec3(0, -1, 0)) * Persp;  // + Z
-		this->VpMatrices[5] = Matrix::CalcViewMatrix(LightPos,  LightPos + Vec3(0, 0, -1), Vec3(0, -1, 0)) * Persp; // - Z
-	}
+		this->VpMatrices[0] = Matrix::CalcViewMatrix(
+			LightPos,
+			LightPos + Vec3(1, 0, 0),
+			Vec3(0, -1, 0)) * Persp;
 
+		this->VpMatrices[1] = Matrix::CalcViewMatrix(
+			LightPos,
+			LightPos + Vec3(-1, 0, 0),
+			Vec3(0, -1, 0)) * Persp;
 
-	void SetToCandleLight()
-	{
-		this->Color = Vec3();
-		this->DiffuseCoeff = 0.0f;
-		this->SpecularCoeff = 0.0f;
+		this->VpMatrices[2] = Matrix::CalcViewMatrix(
+			LightPos,
+			LightPos + Vec3(0, 1, 0),
+			Vec3(0, 0, 1)) * Persp;
+
+		this->VpMatrices[3] = Matrix::CalcViewMatrix(
+			LightPos,
+			LightPos + Vec3(0, -1, 0),
+			Vec3(0, 0, -1)) * Persp;
+
+		this->VpMatrices[4] = Matrix::CalcViewMatrix(
+			LightPos,
+			LightPos + Vec3(0, 0, 1),
+			Vec3(0, -1, 0)) * Persp;
+
+		this->VpMatrices[5] = Matrix::CalcViewMatrix(
+			LightPos,
+			LightPos + Vec3(0, 0, -1),
+			Vec3(0, -1, 0)) * Persp;
+
+		this->IsVpDirty = false;
 	}
 
 
@@ -429,61 +712,32 @@ class PointLight : public LightObject
 	{
 		Vec3 CardDir = this->Transform.GetLocalPosition().GetSignedCardinalDirection(FragPos);
 
-		int axis = CardDir.GetDominantAxis();
+		int Axis = CardDir.GetDominantAxis();
 
-		// Map axis to VpMatrix index
-		// +X: 0, -X: 1, +Y: 2, -Y: 3, +Z: 4, -Z: 5
-		if (CardDir.data[axis] < 0)
-			return axis * 2 + 1; // -X/Y/Z
-		else
-			return axis * 2 + 0; // +X/Y/Z
+		if (CardDir.data[Axis] < 0)
+			return Axis * 2 + 1;
+
+		return Axis * 2;
 	}
+
 
 	Vec4 CalcNdc(Vec4 InterpolatedPos) override
 	{
-		int idx = this->SelectVpMat(InterpolatedPos);
+		this->EnsureVpMats();
 
-		return InterpolatedPos * this->VpMatrices[idx];
+		int Idx = this->SelectVpMat(InterpolatedPos);
+
+		return InterpolatedPos * this->VpMatrices[Idx];
 	}
 
-	__inline bool SampleShadowMap(float* ShadowMap, __int64 W, __int64 H, Vec3 WorldPos, float* ShadowDepth, float* ShadowMapDepth) override
-	{
-		return false;
-	}
-};
 
-
-class SpotLight : public LightObject
-{
-public:
-	float CutoffAngle = 0.0f;
-	float ConstantAttenuation = 0.0f;
-	float LinearAttenuation = 0.0f;
-	float QuadraticAttenuation = 0.0f;
-
-	SpotLight(Vec3 Pos, Vec3 LightDir, Vec3 LightColor, float CutoffAngle, float ConstantAttenuation, float LinearAttenuation, float QuadraticAttenuation, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff) : LightObject(Pos, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff)
-	{
-		this->CutoffAngle = CutoffAngle;
-		this->ConstantAttenuation = ConstantAttenuation;
-		this->LinearAttenuation = LinearAttenuation;
-		this->QuadraticAttenuation = QuadraticAttenuation;
-		this->Type = LightTypes::SpotLight;
-	}
-
-	//SpotLight(Vec3 Pos, Vec3 LightDir, Vec3 LightColor, float AmbientCoeff, float DiffuseCoeff, float SpecularCoeff, float CutoffAngle, float ConstantAttenuation = 0.0f, float LinearAttenuation = 0.0f, float QuadraticAttenuation = 0.0f) : LightObject(Pos, LightDir, LightColor, AmbientCoeff, DiffuseCoeff, SpecularCoeff)
-	//{
-	//	this->CutoffAngle = CutoffAngle;
-	//	this->ConstantAttenuation = ConstantAttenuation;
-	//	this->LinearAttenuation = LinearAttenuation;
-	//	this->QuadraticAttenuation = QuadraticAttenuation;
-	//}
-
-	__inline void CalcVpMat()
-	{
-
-	}
-
-	__inline bool SampleShadowMap(float* ShadowMap, __int64 W, __int64 H, Vec3 WorldPos, float* ShadowDepth, float* ShadowMapDepth) override
+	__inline bool SampleShadowMap(
+		float* ShadowMap,
+		__int64 W,
+		__int64 H,
+		Vec3 WorldPos,
+		float* ShadowDepth,
+		float* ShadowMapDepth) override
 	{
 		return false;
 	}

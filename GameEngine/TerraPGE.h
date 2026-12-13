@@ -19,7 +19,6 @@
 // X. Bloom
 // X  Add some PBR stuff (metallness, roughness)
 // X. Skybox sun sampling (color/intensity/exposure/etc)
-// X. Caclulate Vertex norms for all 3 vertices and store them
 // X. Better reosource management
 // X. Fix camera PointAt
 // X. Full PBR lighting
@@ -54,7 +53,11 @@
 // X. Depth based fog / scattering
 // X. Particle system
 // X. Debug rays
-// X. 
+// X. Object Culling (Bounding Box)
+// X. Dithering (bayer)
+// X. Chromatic Aberration
+
+
 
 namespace TerraPGE
 {

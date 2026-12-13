@@ -233,14 +233,29 @@ namespace TerraPGE::Renderer
 		}
 	}
 
+	uint8_t GetClipOutCode(const Vec4& V)
+	{
+		uint8_t Code = 0;
+
+		if (V.x < -V.w) Code |= 1 << 0;
+		if (V.x > V.w) Code |= 1 << 1;
+		if (V.y < -V.w) Code |= 1 << 2;
+		if (V.y > V.w) Code |= 1 << 3;
+		if (V.z < 0.0f) Code |= 1 << 4;
+		if (V.z > V.w)  Code |= 1 << 5;
+
+		return Code;
+	}
+
 	std::vector<Triangle> ClipAllTriangles(
 		const std::vector<Triangle>& SourceTriangles,
 		TransformedVertexBuffer& Source)
 	{
+
 		std::vector<Triangle> Tris;
 		Tris.reserve(SourceTriangles.size() * 2);
 
-		const Vec4 Planes[6] =
+		static const Vec4 Planes[6] =
 		{
 			{  0,  0,  1,  0 },
 			{  1,  0,  0,  1 },
@@ -252,6 +267,21 @@ namespace TerraPGE::Renderer
 
 		for (const Triangle& Tri : SourceTriangles)
 		{
+			uint8_t Code0 = GetClipOutCode(Tri.GetPoint(Source, 0));
+			uint8_t Code1 = GetClipOutCode(Tri.GetPoint(Source, 1));
+			uint8_t Code2 = GetClipOutCode(Tri.GetPoint(Source, 2));
+
+			// All three vertices are outside at least one common plane.
+			if ((Code0 & Code1 & Code2) != 0)
+				continue;
+
+			// All three vertices are inside the frustum.
+			if ((Code0 | Code1 | Code2) == 0)
+			{
+				Tris.push_back(Tri);
+				continue;
+			}
+
 			Triangle::ClipVertex InputBuffer[9] =
 			{
 				{

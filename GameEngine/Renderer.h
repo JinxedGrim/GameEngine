@@ -822,17 +822,18 @@ namespace TerraPGE::Renderer
 
 				// Create Copy
 				TransformedVertexBuffer WorldData = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+
 				RasterUtils::TransformToWorld(WorldData, Object->Transform.GetWorldMatrix());
+
+				TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
 
 				// should loop over lights
 				if (Renderer::DoShadows && HasLight)
 				{
 					// TODO Add more maps for supporting more lights
 					LightObject* Light = SceneLights[0];
+
 					// 3D Space -> Viewed Space -> Clipped Space
-
-					TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
-
 					// TODO add normal calc or switch to vertex shading
 					//if (Cam != nullptr && Renderer::ShouldCulltriangle(Proj.Points.Points[0], Proj.FaceNormal, Light->Transform.GetWorldPosition()))
 					//	continue;
@@ -841,11 +842,15 @@ namespace TerraPGE::Renderer
 					{
 						const Matrix VpMatrix = Light->VpMatrices[0];
 						RasterUtils::TransformToViewSpace(Projected, VpMatrix);
+
+						std::vector<Triangle> Clipped =
+							Renderer::ClipAllTriangles(Object->mesh->Triangles, Projected);
+
 						Projected.ApplyPerspectiveDivide();
 						Projected.ScaleGeometry(Vec3((float)((Renderer::ShadowMapWidth - 1) * 0.5f), (float)((Renderer::ShadowMapHeight - 1) * 0.5f), 1.0f));
 						Projected.TranslateGeometry(Vec3((float)((Renderer::ShadowMapWidth - 1) * 0.5f), (float)((Renderer::ShadowMapHeight - 1) * 0.5f), 0.0f));
 
-						for (const Triangle& Tri : Object->mesh->Triangles)
+						for (const Triangle& Tri : Clipped)
 						{
 							Renderer::BaryCentricRasterizerDepth(Projected, &Tri, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
 						}
@@ -857,14 +862,21 @@ namespace TerraPGE::Renderer
 							Matrix VpMatrix = SceneLights[0]->VpMatrices[face];
 							RasterUtils::TransformToViewSpace(Projected, VpMatrix);
 
-							for (const Triangle& Tri : Object->mesh->Triangles)
+							std::vector<Triangle> Clipped =
+								Renderer::ClipAllTriangles(Object->mesh->Triangles, Projected);
+
+							Projected.ApplyPerspectiveDivide();
+							Projected.ScaleGeometry(Vec3((float)((Renderer::ShadowMapWidth - 1) * 0.5f), (float)((Renderer::ShadowMapHeight - 1) * 0.5f), 1.0f));
+							Projected.TranslateGeometry(Vec3((float)((Renderer::ShadowMapWidth - 1) * 0.5f), (float)((Renderer::ShadowMapHeight - 1) * 0.5f), 0.0f));
+
+							for (const Triangle& Tri : Clipped)
 							{
 								Renderer::BaryCentricRasterizerDepth(Projected, &Tri, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
 							}
 						}
-
-						TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
 					}
+
+					TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
 				}
 			}
 		}

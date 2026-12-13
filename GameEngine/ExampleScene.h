@@ -67,8 +67,8 @@ class ExampleScene : public TerraPGE::Scene
 		Dl = DirectionalLight(SunDir, 50.0f);
 		Dl.CastsShadows = true;
 
-		this->PointLightPos = { 0, 1, 0 };
-		sl = PointLight(this->PointLightPos, Vec3(253, 251, 211), 1.0f, 0.02f, 0.02f, 0.5f, 0.45f, 0.5f);
+		this->PointLightPos = { 0, 6, -4 };
+		sl = PointLight(this->PointLightPos,);
 		sl.CastsShadows = true;
 		sl.Render = true;
 
@@ -529,7 +529,7 @@ class ExampleScene : public TerraPGE::Scene
 		//	this->AddToRenderQueue(Block);
 		//}
 		//this->sl.LightMesh = this->SlRender->mesh;
-		this->AddLight(&Dl);
+		this->AddLight(&sl);
 
 		HoveredRend = GetHoveredObj(this->GetObjects());
 	}
