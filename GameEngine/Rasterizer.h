@@ -469,60 +469,60 @@ namespace TerraPGE::Renderer
 
 
 	template<typename T>
-	void __fastcall BaryCentricRasterizer(float* FrameBuffer, float* DepthBuffer, const int ScreenWidth, const int ScreenHeight, float* ShadowMap, const int ShadowMapWidth, const int ShadowMapHeight, T&& Shader, ShaderArgs* GlobalArgs)
+	void __fastcall BaryCentricRasterizer(float* FrameBuffer, float* DepthBuffer, const int ScreenWidth, const int ScreenHeight, float* ShadowMap, const int ShadowMapWidth, const int ShadowMapHeight, T&& Shader, ShaderArgs* Input)
 	{
 		//ShaderArgs* BaseArgs = ShaderArgs(BaseArgs1);
 
 		// Allocating now reduces copying
 		//BaseArgs->PrepareFragmentShader();
 
-		const Triangle* ScreenSpaceTri = GlobalArgs->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
+		const Triangle* ScreenSpaceTri = Input->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
 		//Matrix Vp = BaseArgs->FindShaderResourceValue<Matrix>(TPGE_SHDR_CAMERA_VIEW_MATRIX) * BaseArgs->FindShaderResourceValue<Matrix>(TPGE_SHDR_CAMERA_PROJ_MATRIX);
-		LightObject** Lights = *GlobalArgs->GetUniformAsPtr<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_);
-		const ShaderTypes* ShaderType = GlobalArgs->GetUniformAsPtr<ShaderTypes>(TPGE_SHDR_TYPE_);
-		size_t LightCount = *GlobalArgs->GetUniformAsPtr<size_t>(TPGE_SHDR_LIGHT_COUNT_);
+		LightObject** Lights = *Input->GetUniformAsPtr<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_);
+		const ShaderTypes ShaderType = *Input->GetUniformAsPtr<ShaderTypes>(TPGE_SHDR_TYPE_);
+		size_t LightCount = *Input->GetUniformAsPtr<size_t>(TPGE_SHDR_LIGHT_COUNT_);
 		bool HasLight = LightCount > 0;
 
-		GlobalArgs->BindOwnedVarying(TPGE_SHDR_FRAG_COLOR_, new Color(255, 0, 255));
-		GlobalArgs->BindOwnedVarying(TPGE_SHDR_FRAG_BARY_COORDS_, new Vec3());
-		GlobalArgs->BindOwnedVarying(TPGE_SHDR_TEX_UVW_, new TextureCoords());
-		GlobalArgs->BindOwnedVarying(TPGE_SHDR_FRAG_POS_, new Vec3());
-		GlobalArgs->BindOwnedVarying(TPGE_SHDR_FRAG_NORMAL_, new Vec3());
-		GlobalArgs->BindOwnedVarying(TPGE_SHDR_PIXEL_COORDS_, new Vec2);
-		GlobalArgs->BindOwnedVarying(TPGE_SHDR_IS_IN_SHADOW_, new bool);
+		Input->BindOwnedVarying(TPGE_SHDR_FRAG_COLOR_, new Color(255, 0, 255));
+		Input->BindOwnedVarying(TPGE_SHDR_FRAG_BARY_COORDS_, new Vec3());
+		Input->BindOwnedVarying(TPGE_SHDR_TEX_UVW_, new TextureCoords());
+		Input->BindOwnedVarying(TPGE_SHDR_FRAG_POS_, new Vec3());
+		Input->BindOwnedVarying(TPGE_SHDR_FRAG_NORMAL_, new Vec3());
+		Input->BindOwnedVarying(TPGE_SHDR_PIXEL_COORDS_, new Vec2);
+		Input->BindOwnedVarying(TPGE_SHDR_IS_IN_SHADOW_, new bool);
 
 
-		Color* FragmentColor = GlobalArgs->GetVaryingAsPtr<Color>(TPGE_SHDR_FRAG_COLOR_);
-		Vec3* FragBaryCoords = GlobalArgs->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_BARY_COORDS_);
-		TextureCoords* UVW = GlobalArgs->GetVaryingAsPtr<TextureCoords>(TPGE_SHDR_TEX_UVW_);
-		Vec3* FragPos = GlobalArgs->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_POS_);
-		Vec3* FragNormal = GlobalArgs->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_NORMAL_);
-		Vec2* PixelCoords = GlobalArgs->GetVaryingAsPtr<Vec2>(TPGE_SHDR_PIXEL_COORDS_);
-		bool* IsInShdow = GlobalArgs->GetVaryingAsPtr(TPGE_SHDR_IS_IN_SHADOW_);
-		const Material* RenderMaterial = GlobalArgs->GetUniformAsPtr(TPGE_SHDR_MATERIAL_);
+		Color* FragmentColor = Input->GetVaryingAsPtr<Color>(TPGE_SHDR_FRAG_COLOR_);
+		Vec3* FragBaryCoords = Input->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_BARY_COORDS_);
+		TextureCoords* UVW = Input->GetVaryingAsPtr<TextureCoords>(TPGE_SHDR_TEX_UVW_);
+		Vec3* FragPos = Input->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_POS_);
+		Vec3* FragNormal = Input->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_NORMAL_);
+		Vec2* PixelCoords = Input->GetVaryingAsPtr<Vec2>(TPGE_SHDR_PIXEL_COORDS_);
+		bool* IsInShdow = Input->GetVaryingAsPtr(TPGE_SHDR_IS_IN_SHADOW_);
+		const Material* RenderMaterial = Input->GetUniformAsPtr(TPGE_SHDR_MATERIAL_);
 
-		const TransformedVertexBuffer* Input = GlobalArgs->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
+		const TransformedVertexBuffer* InputVertexData = Input->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 
 		bool MidPixel = false;
 
 		BaryCoords Interp;
 
 		// Screen Space
-		Vec4 v0 = ScreenSpaceTri->GetPoint(Input, 0);
-		Vec4 v1 = ScreenSpaceTri->GetPoint(Input, 1);
-		Vec4 v2 = ScreenSpaceTri->GetPoint(Input, 2);
+		Vec4 v0 = ScreenSpaceTri->GetPoint(InputVertexData, 0);
+		Vec4 v1 = ScreenSpaceTri->GetPoint(InputVertexData, 1);
+		Vec4 v2 = ScreenSpaceTri->GetPoint(InputVertexData, 2);
 
 		// Extract per-vertex attributes
-		Vec3 uvw0 = ScreenSpaceTri->GetTextureCoords(Input, 0).AsVec3();
-		Vec3 uvw1 = ScreenSpaceTri->GetTextureCoords(Input, 1).AsVec3(); 
-		Vec3 uvw2 = ScreenSpaceTri->GetTextureCoords(Input, 2).AsVec3();
-		Vec3 FaceNormal = ScreenSpaceTri->GetTriangleFaceNormal(Input);
+		Vec3 uvw0 = ScreenSpaceTri->GetTextureCoords(InputVertexData, 0).AsVec3();
+		Vec3 uvw1 = ScreenSpaceTri->GetTextureCoords(InputVertexData, 1).AsVec3();
+		Vec3 uvw2 = ScreenSpaceTri->GetTextureCoords(InputVertexData, 2).AsVec3();
+		Vec3 FaceNormal = ScreenSpaceTri->GetTriangleFaceNormal(InputVertexData);
 
 		Vec3 n0 = FaceNormal, n1 = FaceNormal, n2 = FaceNormal;
 
-		Vec4 world0 = ScreenSpaceTri->GetWorldPoint(Input, 0);
-		Vec4 world1 = ScreenSpaceTri->GetWorldPoint(Input, 1);
-		Vec4 world2 = ScreenSpaceTri->GetWorldPoint(Input, 2);
+		Vec4 world0 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 0);
+		Vec4 world1 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 1);
+		Vec4 world2 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 2);
 
 		const float v1y_Sub_v2y = v1.y - v2.y;
 		const float v2y_Sub_v0y = v2.y - v0.y;
@@ -644,12 +644,12 @@ namespace TerraPGE::Renderer
 					{
 						Vec3 BaryCoords = Vec3(alpha, beta, gamma);
 						*FragBaryCoords = BaryCoords;
-						TerraPGE::EngineShaders::DebugShaders::Shader_WireFrame(GlobalArgs);
+						TerraPGE::EngineShaders::DebugShaders::Shader_WireFrame(Input);
 						Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragmentColor->R, FragmentColor->G, FragmentColor->B);
 						continue;
 					}
 
-					if (*ShaderType != ShaderTypes::SHADER_FRAGMENT || ScreenSpaceTri->OverrideTextureColor || !Renderer::DoLighting)
+					if ((ShaderTypes)ShaderType != ShaderTypes::SHADER_FRAGMENT || ScreenSpaceTri->OverrideTextureColor || !Renderer::DoLighting)
 					{
 						// Debug dispatching
 						if (ScreenSpaceTri->OverrideTextureColor)
@@ -664,7 +664,7 @@ namespace TerraPGE::Renderer
 							uvw.z = Interp.PerspectiveCorrectInterpolate(uvw0.z, uvw1.z, uvw2.z, v0.w, v1.w, v2.w);
 
 							*UVW = { uvw.x / uvw.z, uvw.y / uvw.z, uvw.z };
-							EngineShaders::Shader_Sample_Texture(GlobalArgs);
+							EngineShaders::Shader_Sample_Texture(Input);
 							Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragmentColor->R, FragmentColor->G, FragmentColor->B);
 							continue;
 						}
@@ -685,11 +685,11 @@ namespace TerraPGE::Renderer
 						// Set up some shader args and call fragment shader
 						Vec3 BaryCoords = Vec3(alpha, beta, gamma);
 						*FragPos = InterpolatedWorldPos;
-						*FragNormal = FaceNormal;
+						*FragNormal = FaceNormal.Normalized();
 						*UVW = { uvw.x / uvw.z, uvw.y / uvw.z, uvw.z };
 						*FragBaryCoords = BaryCoords;
 						*PixelCoords = Vec2((float)x, (float)y);
-						Shader(GlobalArgs);
+						Shader(Input);
 					}
 
 					// Set pixel in pixel buffer

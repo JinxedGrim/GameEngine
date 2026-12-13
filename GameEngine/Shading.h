@@ -18,7 +18,7 @@
 // then an arg with the full data struct
 // 
 
-enum class ShaderTypes
+enum class ShaderTypes: __int16
 {
 	SHADER_TRIANGLE = 0,
 	SHADER_FRAGMENT = 1,
@@ -91,7 +91,21 @@ class ShaderArgs
 			this->Buffers.resize(index + 1);
 	}
 
-public:
+
+	public:
+	ShaderArgs(ShaderArgs& B)
+	{
+		this->Uniforms = B.Uniforms;
+		this->Varyings = B.Varyings;
+		this->Buffers = B.Buffers;
+		this->DeleteList = B.DeleteList;
+	}
+
+	ShaderArgs()
+	{
+		this->Uniforms.reserve(10);
+		this->Varyings.reserve(10);
+	}
 
 	template<typename T>
 	static __inline uint32_t& GetTypedUniformCounter()
@@ -304,7 +318,7 @@ namespace TerraPGE
 	DEFINE_UNIFORM(TPGE_SHDR_DEBUG_SHADOWS_, bool);
 	DEFINE_UNIFORM(TPGE_SHDR_MATERIAL_, Material);
 
-	DEFINE_BUFFER(TPGE_SHDR_VERTEX_BUFFER, TransformedVertexBuffer);
+	DEFINE_UNIFORM(TPGE_SHDR_VERTEX_BUFFER, TransformedVertexBuffer);
 
 	DEFINE_VARYING(TPGE_SHDR_FRAG_NORMAL_, Vec3);
 	DEFINE_VARYING(TPGE_SHDR_FRAG_COLOR_, Color);

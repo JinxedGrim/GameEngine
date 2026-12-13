@@ -753,10 +753,11 @@ namespace TerraPGE::Renderer
 			Matrix* ViewMat = Cam->_GetViewMatrixPtr();
 			Matrix* ProjMat = Cam->_GetProjectionMatrixPtr();
 			Matrix* WorldMat = Object->Transform._GetWorldMatrixPtr();
+			ShaderTypes* shaderType = &Object->SHADER_TYPE;
 
 			TransformedVertexBuffer VertexData = TransformedVertexBuffer(Object->mesh->_VertBuffer);
 
-			BaseArgs.BindUniform<ShaderTypes>(TPGE_SHDR_TYPE_, (ShaderTypes*)(&Object->SHADER_TYPE));
+			BaseArgs.BindUniform<ShaderTypes>(TPGE_SHDR_TYPE_, shaderType);
 			BaseArgs.BindUniform<Vec3>(TPGE_SHDR_CAMERA_POS_, &WorldPos);
 			BaseArgs.BindUniform<Vec3>(TPGE_SHDR_CAMERA_LDIR_, &LDir);
 			BaseArgs.BindUniform<Matrix>(TPGE_SHDR_CAMERA_VIEW_MATRIX_, ViewMat);
@@ -764,6 +765,8 @@ namespace TerraPGE::Renderer
 			BaseArgs.BindUniform<Matrix>(TPGE_SHDR_OBJ_MATRIX_, WorldMat);
 			BaseArgs.BindUniform<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_, &SceneLights);
 			BaseArgs.BindUniform<size_t>(TPGE_SHDR_LIGHT_COUNT_, &LightCount);
+
+			// Should be marked as varying because it is both an in and an out
 			BaseArgs.BindUniform<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER, &VertexData);
 
 			//   add sub mesh somewhere here
