@@ -518,7 +518,14 @@ namespace TerraPGE::Renderer
 		Vec3 uvw2 = ScreenSpaceTri->GetTextureCoords(InputVertexData, 2).AsVec3();
 		Vec3 FaceNormal = ScreenSpaceTri->GetTriangleFaceNormal(InputVertexData);
 
-		Vec3 n0 = FaceNormal, n1 = FaceNormal, n2 = FaceNormal;
+		Vec3 n0 = ScreenSpaceTri->GetNormals(InputVertexData, 0), n1 = ScreenSpaceTri->GetNormals(InputVertexData, 1), n2 = ScreenSpaceTri->GetNormals(InputVertexData, 2);
+
+
+		if (n0.LengthSquared() == 0.0f && n1.LengthSquared() == 0.0f && n2.LengthSquared() == 0.0f)
+		{
+			assert("empty normals");
+		}
+
 
 		Vec4 world0 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 0);
 		Vec4 world1 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 1);
@@ -593,6 +600,11 @@ namespace TerraPGE::Renderer
 					InterpolatedWorldPos.x = Interp.PerspectiveCorrectInterpolate(world0.x, world1.x, world2.x, v0.w, v1.w, v2.w);
 					InterpolatedWorldPos.y = Interp.PerspectiveCorrectInterpolate(world0.y, world1.y, world2.y, v0.w, v1.w, v2.w);
 					InterpolatedWorldPos.z = Interp.PerspectiveCorrectInterpolate(world0.z, world1.z, world2.z, v0.w, v1.w, v2.w);
+
+					Vec3 InterpolatedNormal;
+					InterpolatedNormal.x = Interp.PerspectiveCorrectInterpolate(n0.x, n1.x, n2.x, v0.w, v1.w, v2.w);
+					InterpolatedNormal.y = Interp.PerspectiveCorrectInterpolate(n0.y, n1.y, n2.y, v0.w, v1.w, v2.w);
+					InterpolatedNormal.z = Interp.PerspectiveCorrectInterpolate(n0.z, n1.z, n2.z, v0.w, v1.w, v2.w);
 
 
 					if (false)
@@ -685,7 +697,7 @@ namespace TerraPGE::Renderer
 						// Set up some shader args and call fragment shader
 						Vec3 BaryCoords = Vec3(alpha, beta, gamma);
 						*FragPos = InterpolatedWorldPos;
-						*FragNormal = FaceNormal.Normalized();
+						*FragNormal = InterpolatedNormal;
 						*UVW = { uvw.x / uvw.z, uvw.y / uvw.z, uvw.z };
 						*FragBaryCoords = BaryCoords;
 						*PixelCoords = Vec2((float)x, (float)y);
