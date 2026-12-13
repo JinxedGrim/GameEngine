@@ -68,7 +68,7 @@ class ExampleScene : public TerraPGE::Scene
 		Dl.CastsShadows = true;
 
 		this->PointLightPos = { 0, 6, -4 };
-		sl = PointLight(this->PointLightPos,);
+		sl = PointLight(this->PointLightPos, Vec3(255.0f, 255.0f, 255.0f), 0.25f);
 		sl.CastsShadows = true;
 		sl.Render = true;
 

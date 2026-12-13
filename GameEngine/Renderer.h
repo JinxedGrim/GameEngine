@@ -765,13 +765,13 @@ namespace TerraPGE::Renderer
 			BaseArgs.BindUniform<Matrix>(TPGE_SHDR_OBJ_MATRIX_, WorldMat);
 			BaseArgs.BindUniform<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_, &SceneLights);
 			BaseArgs.BindUniform<size_t>(TPGE_SHDR_LIGHT_COUNT_, &LightCount);
-
 			// Should be marked as varying because it is both an in and an out
 			BaseArgs.BindUniform<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER, &VertexData);
 
-			//   add sub mesh somewhere here
+			// TODO  add sub mesh somewhere here
 			BaseArgs.BindUniform<Material>(TPGE_SHDR_MATERIAL_, Object->mesh->SubMeshes[0].material);
 			std::vector<Triangle> ClipSpaceTris = VertexShader(VertexData, Cam, Object);
+
 			std::vector<Triangle> Clipped = Renderer::ClipAllTriangles(ClipSpaceTris, VertexData);
 			RasterUtils::ProjectToScreenSpace(VertexData, sx, sy);
 
@@ -1507,7 +1507,6 @@ namespace TerraPGE::Renderer
 			if (SimdInfo.AVX2)
 			{
 				CodeTimer Timer;
-
 				Timer.Start();
 				Renderer::ScalarRendering::RenderSkybox(Renderer::FrameBuffer, Renderer::sx, Renderer::sy, Cam, Skybox);
 				float t = Timer.Stop();
