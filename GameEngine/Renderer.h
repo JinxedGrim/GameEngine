@@ -32,6 +32,14 @@ namespace TerraPGE::Renderer
 		}
 	};
 
+	enum class RenderingBackendType : int
+	{
+		CPU = 0,
+		MULTITHREADED = 1,
+		GPU = 2
+	};
+
+
 	static SIZE_T MaxMemoryMB = 0;
 	static CPUID CpuId(1);
 	static SupportedInstructions SimdInfo = { 0 };
@@ -42,6 +50,38 @@ namespace TerraPGE::Renderer
 	static float EnvironmentRendertime = 0.0f;
 	static float PresentTime = 0.0f;
 
+	static bool SystemHasBeenProbed;
+
+	static constexpr const char* TPGE_TEXT_COLOR_TOKEN = "\\^c";
+	static constexpr const char* TPGE_TEXT_RESET_TOKEN = "\\^r";
+	static constexpr const char* TPGE_TEXT_SHIFT_X_TOKEN = "\\^x";
+	static constexpr const char* TPGE_TEXT_SHIFT_Y_TOKEN = "\\^y";
+	static constexpr const char* TPGE_TEXT_EFFECT_TOKEN = "\\^e";
+	static constexpr const char* TPGE_TEXT_NEW_LINE_TOKEN = "\n";
+	static constexpr const char* TPGE_TEXT_BK_TOKEN = "\\^b";
+	static const std::string FpsStr = "Fps: ";
+	static const std::wstring FpsWStr = L"Fps: ";
+	static const Vec3 PlaneNormal = { 0.0f, 0.0f, 1.0f };
+
+	static RenderingBackendType CurrBackend = RenderingBackendType::CPU;
+	static GdiPP* EngineGdi = nullptr;
+	static BrushPP ClearBrush = -1;
+
+	static bool LockCursor = true;
+	static bool CursorShow = false;
+
+	static int sx = GetSystemMetrics(SM_CXSCREEN);
+	static int sy = GetSystemMetrics(SM_CYSCREEN);
+	static int ox = GetSystemMetrics(SM_CXSCREEN);
+	static int oy = GetSystemMetrics(SM_CYSCREEN);
+
+	static float* DepthBuffer = DEBUG_NEW float[sx * sy];
+	static float* FrameBuffer = DEBUG_NEW float[sx * sy * 3];
+
+	// move out and into ligting objects
+	static int ShadowMapHeight = 1024;
+	static int ShadowMapWidth = 1024;
+	static float* ShadowMap = DEBUG_NEW float[ShadowMapWidth * ShadowMapHeight];
 
 	namespace RenderingUtils
 	{
@@ -174,14 +214,6 @@ namespace TerraPGE::Renderer
 		}
 	}
 
-	static bool SystemHasBeenProbed;
-
-	enum class RenderingBackendType: int
-	{
-		CPU = 0,
-		MULTITHREADED = 1,
-		GPU = 2
-	};
 
 	class RenderingContext
 	{
@@ -242,36 +274,6 @@ namespace TerraPGE::Renderer
 		}
 	};
 
-	static constexpr const char* TPGE_TEXT_COLOR_TOKEN = "\\^c";
-	static constexpr const char* TPGE_TEXT_RESET_TOKEN = "\\^r";
-	static constexpr const char* TPGE_TEXT_SHIFT_X_TOKEN = "\\^x";
-	static constexpr const char* TPGE_TEXT_SHIFT_Y_TOKEN = "\\^y";
-	static constexpr const char* TPGE_TEXT_EFFECT_TOKEN = "\\^e";
-	static constexpr const char* TPGE_TEXT_NEW_LINE_TOKEN = "\n";
-	static constexpr const char* TPGE_TEXT_BK_TOKEN = "\\^b";
-	static const std::string FpsStr = "Fps: ";
-	static const std::wstring FpsWStr = L"Fps: ";
-	static const Vec3 PlaneNormal = { 0.0f, 0.0f, 1.0f };
-
-	static RenderingBackendType CurrBackend = RenderingBackendType::CPU;
-	static GdiPP* EngineGdi = nullptr;
-	static BrushPP ClearBrush = -1;
-
-	static bool LockCursor = true;
-	static bool CursorShow = false;
-
-	static int sx = GetSystemMetrics(SM_CXSCREEN);
-	static int sy = GetSystemMetrics(SM_CYSCREEN);
-	static int ox = GetSystemMetrics(SM_CXSCREEN);
-	static int oy = GetSystemMetrics(SM_CYSCREEN);
-
-	static float* DepthBuffer = DEBUG_NEW float[sx * sy];
-	static float* FrameBuffer = DEBUG_NEW float[sx * sy * 3];
-
-	// move out and into ligting objects
-	static int ShadowMapHeight = 1024;
-	static int ShadowMapWidth = 1024;
-	static float* ShadowMap = DEBUG_NEW float[ShadowMapWidth * ShadowMapHeight];
 
 	namespace RenderingCore
 	{
@@ -286,7 +288,7 @@ namespace TerraPGE::Renderer
 			if (Renderer::SimdInfo.SSE_VER >= 42)
 			{
 				Core::LogInfo("[RENDERER]", "Detected >= SSE 4.2 Activating SIMD Acceleration");
-				Core::SimdAcceleration = true;
+				//Core::SimdAcceleration = true;
 			}
 			else
 				Core::SimdAcceleration = false;
@@ -688,92 +690,96 @@ namespace TerraPGE::Renderer
 			std::fill(Renderer::ShadowMap, Renderer::ShadowMap + Renderer::ShadowMapWidth * Renderer::ShadowMapHeight, 1.0f);
 			std::fill(Renderer::FrameBuffer, Renderer::FrameBuffer + (Renderer::sx * Renderer::sy * 3), 0.0f);
 		}
-	}
 
 
-	void SwapFrameBuffer(bool Hdr, bool GammaCorrection)
-	{
-		float hdrMask = Renderer::UseHDR ? 1.0f : 0.0f;
-		float gammaMask = Renderer::DoGammaCorrection ? 1.0f : 0.0f;
-
-		for (int i = 0; i < Renderer::sx * Renderer::sy; i++)
+		void SwapFrameBuffer(bool Hdr, bool GammaCorrection)
 		{
-			int index = i * 3;
-			float* ChannelPtr = Renderer::FrameBuffer + index;
-
-			float Rf, Gf, Bf = 0.0f;
-			int R, G, B = 0;
-
-			Rf = ChannelPtr[0];
-			Gf = ChannelPtr[1];
-			Bf = ChannelPtr[2];
-
-			// this is done to remove branches
-			Rf = Rf + hdrMask * ((Rf / (1.0f + Rf)) - Rf);
-			Gf = Gf + hdrMask * ((Gf / (1.0f + Gf)) - Gf);
-			Bf = Bf + hdrMask * ((Bf / (1.0f + Bf)) - Bf);
-
-			Rf = std::clamp<float>(Rf, 0, 1.0f);
-			Gf = std::clamp<float>(Gf, 0, 1.0f);
-			Bf = std::clamp<float>(Bf, 0, 1.0f);
-
-			// this is done to remove branches
+			float hdrMask = Renderer::UseHDR ? 1.0f : 0.0f;
 			float gammaMask = Renderer::DoGammaCorrection ? 1.0f : 0.0f;
-			Rf = Rf + gammaMask * (Color::LinearToSRGB_Channel(Rf) - Rf);
-			Gf = Gf + gammaMask * (Color::LinearToSRGB_Channel(Gf) - Gf);
-			Bf = Bf + gammaMask * (Color::LinearToSRGB_Channel(Bf) - Bf);
 
-			// Final transformation to RGB Space
-			R = Rf * 255.0f;
-			G = Gf * 255.0f;
-			B = Bf * 255.0f;
+			for (int i = 0; i < Renderer::sx * Renderer::sy; i++)
+			{
+				int index = i * 3;
+				float* ChannelPtr = Renderer::FrameBuffer + index;
 
-			int y = i / Renderer::sx;
-			int x = i % Renderer::sx;
+				float Rf, Gf, Bf = 0.0f;
+				int R, G, B = 0;
 
-			// Write to out buffer
-			EngineGdi->QuickSetPixel(x, y, RGB(R, G, B));
+				Rf = ChannelPtr[0];
+				Gf = ChannelPtr[1];
+				Bf = ChannelPtr[2];
+
+				// this is done to remove branches
+				Rf = Rf + hdrMask * ((Rf / (1.0f + Rf)) - Rf);
+				Gf = Gf + hdrMask * ((Gf / (1.0f + Gf)) - Gf);
+				Bf = Bf + hdrMask * ((Bf / (1.0f + Bf)) - Bf);
+
+				Rf = std::clamp<float>(Rf, 0, 1.0f);
+				Gf = std::clamp<float>(Gf, 0, 1.0f);
+				Bf = std::clamp<float>(Bf, 0, 1.0f);
+
+				// this is done to remove branches
+				float gammaMask = Renderer::DoGammaCorrection ? 1.0f : 0.0f;
+				Rf = Rf + gammaMask * (Color::LinearToSRGB_Channel(Rf) - Rf);
+				Gf = Gf + gammaMask * (Color::LinearToSRGB_Channel(Gf) - Gf);
+				Bf = Bf + gammaMask * (Color::LinearToSRGB_Channel(Bf) - Bf);
+
+				// Final transformation to RGB Space
+				R = Rf * 255.0f;
+				G = Gf * 255.0f;
+				B = Bf * 255.0f;
+
+				int y = i / Renderer::sx;
+				int x = i % Renderer::sx;
+
+				// Write to out buffer
+				EngineGdi->QuickSetPixel(x, y, RGB(R, G, B));
+			}
 		}
 	}
 
 
-	void RenderMesh(Camera* Cam, Renderable* Object, LightObject** SceneLights, size_t LightCount)
+	namespace ScalarRendering
 	{
-		std::vector<Triangle> ClipSpaceTris = VertexShader(Cam, Object);
-
-		for (const Triangle& ClipSpaceTri : ClipSpaceTris)
+		// Render function for rendering entire meshes
+		// Rendering Pipeline: Recieve call with mesh info including positions & lights sources -> Calc and apply world matrix + normals -> backface culling	
+		// -> Clipping + Frustum culling -> Call Draw Triangle from graphics API with shader supplied -> Shader called from triangle routine with pixel info + normals -> SetPixel
+		void RenderMesh(Camera* Cam, Renderable* Object, LightObject** SceneLights, size_t LightCount)
 		{
-			std::vector<Triangle> Clipped = Renderer::ClippingClipSpace(&ClipSpaceTri);
-
 			// initialize shader
-			ShaderArgs Args = ShaderArgs();
-
+			ShaderArgs BaseArgs = ShaderArgs();
 			Vec3 WorldPos = Cam->Transform.GetWorldPosition();
 			Vec3 LDir = Cam->GetLookDirection();
 			Matrix* ViewMat = Cam->_GetViewMatrixPtr();
 			Matrix* ProjMat = Cam->_GetProjectionMatrixPtr();
 			Matrix* WorldMat = Object->Transform._GetWorldMatrixPtr();
+			ShaderTypes* shaderType = &Object->SHADER_TYPE;
+
+			TransformedVertexBuffer VertexData = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+
+			BaseArgs.BindUniform<ShaderTypes>(TPGE_SHDR_TYPE_, shaderType);
+			BaseArgs.BindUniform<Vec3>(TPGE_SHDR_CAMERA_POS_, &WorldPos);
+			BaseArgs.BindUniform<Vec3>(TPGE_SHDR_CAMERA_LDIR_, &LDir);
+			BaseArgs.BindUniform<Matrix>(TPGE_SHDR_CAMERA_VIEW_MATRIX_, ViewMat);
+			BaseArgs.BindUniform<Matrix>(TPGE_SHDR_CAMERA_PROJ_MATRIX_, ProjMat);
+			BaseArgs.BindUniform<Matrix>(TPGE_SHDR_OBJ_MATRIX_, WorldMat);
+			BaseArgs.BindUniform<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_, &SceneLights);
+			BaseArgs.BindUniform<size_t>(TPGE_SHDR_LIGHT_COUNT_, &LightCount);
+
+			// Should be marked as varying because it is both an in and an out
+			BaseArgs.BindUniform<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER, &VertexData);
+
+			//   add sub mesh somewhere here
+			BaseArgs.BindUniform<Material>(TPGE_SHDR_MATERIAL_, Object->mesh->SubMeshes[0].material);
+			std::vector<Triangle> ClipSpaceTris = VertexShader(VertexData, Cam, Object);
+			std::vector<Triangle> Clipped = Renderer::ClipAllTriangles(ClipSpaceTris, VertexData);
+			RasterUtils::ProjectToScreenSpace(VertexData, sx, sy);
 
 
-			Args.BindUniform<ShaderTypes>(TPGE_SHDR_TYPE_, (ShaderTypes*)(&Object->SHADER_TYPE));
-			Args.BindUniform<Vec3>(TPGE_SHDR_CAMERA_POS_, &WorldPos);
-			Args.BindUniform<Vec3>(TPGE_SHDR_CAMERA_LDIR_, &LDir);
-			Args.BindUniform<Matrix>(TPGE_SHDR_CAMERA_VIEW_MATRIX_, ViewMat);
-			Args.BindUniform<Matrix>(TPGE_SHDR_CAMERA_PROJ_MATRIX_, ProjMat);
-			Args.BindUniform<Matrix>(TPGE_SHDR_OBJ_MATRIX_, WorldMat);
-			Args.BindUniform<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_, &SceneLights);
-			Args.BindUniform<size_t>(TPGE_SHDR_LIGHT_COUNT_, &LightCount);
-			Args.BindUniform<bool>(TPGE_SHDR_DEBUG_SHADOWS_, &TerraPGE::Renderer::DebugShadows);
-
-			// Draw each tri
-			for (Triangle& ToDraw : Clipped)
+			for (const Triangle& ToDraw : Clipped)
 			{
-				// Clip Space -> NDC Space
-				ToDraw.ApplyPerspectiveDivide();
-
-				// Offset to viewport space (Ndc -> Screen Space)
-				ToDraw.Scale(Vec3((float)(Renderer::sx * 0.5f), (float)(Renderer::sy * 0.5f), 1.0f));
-				ToDraw.Translate(Vec3((float)(Renderer::sx * 0.5f), (float)(Renderer::sy * 0.5f), 0.0f));
+				// TODO make copy of shader args (non owning)
+				ShaderArgs Args = ShaderArgs(BaseArgs);
 
 				//SceneLights, LightCount
 				Args.BindUniform<Triangle>(TPGE_SHDR_TRI_, &ToDraw);
@@ -789,52 +795,43 @@ namespace TerraPGE::Renderer
 				Args.DeleteData();
 			}
 		}
-	}
 
 
-	// Render function for rendering entire meshes
-	// Rendering Pipeline: Recieve call with mesh info including positions & lights sources -> Calc and apply world matrix + normals -> backface culling	
-	// -> Clipping + Frustum culling -> Call Draw Triangle from graphics API with shader supplied -> Shader called from triangle routine with pixel info + normals -> SetPixel
-	void RenderMeshes(Camera* Cam, Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount /*T&& Shader, const ShaderTypes SHADER_TYPE = ShaderTypes::SHADER_FRAGMENT*/)
-	{
-		// TODO MultiThread??
-		// TODO Allow vertex shaders (:
-		// Project and translate object 
-		RenderingUtils::PrepareLights(SceneLights, LightCount);
-
-		for (int i = 0; i < ObjectCount; i++)
+		void RenderMeshes(Camera* Cam, Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount /*T&& Shader, const ShaderTypes SHADER_TYPE = ShaderTypes::SHADER_FRAGMENT*/)
 		{
-			TerraPGE::Renderer::RenderMesh(Cam, SceneObjects[i], SceneLights, LightCount);
-		}
-	}
+			// TODO MultiThread??
+			// TODO Allow vertex shaders (:
+			// Project and translate object 
+			RenderingUtils::PrepareLights(SceneLights, LightCount);
 
-
-	void RenderShadowMaps(Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, float* Buffer, Camera* Cam = nullptr)
-	{
-		// camptr is used for culling
-		bool HasLight = LightCount >= 1;
-
-		for (int objIdx = 0; objIdx < ObjectCount; objIdx++)
-		{
-			Renderable* Object = SceneObjects[objIdx];
-
-			for (const Triangle& Tri : Object->mesh->Triangles)
+			for (int i = 0; i < ObjectCount; i++)
 			{
-				// 3D Space / World Space
-				Triangle Proj = Tri;
-				Matrix ObjWorld = Object->Transform.GetWorldMatrix();
-				Proj.ApplyMatrix(ObjWorld);
+				RenderMesh(Cam, SceneObjects[i], SceneLights, LightCount);
+			}
+		}
 
-				for (int i = 0; i < 3; i++)
-				{
-					Proj.WorldSpaceVerts.Points[i] = Proj.Points.Points[i];
-				}
 
+		void RenderShadowMaps(Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, float* Buffer, Camera* Cam = nullptr)
+		{
+			// camptr is used for culling
+			bool HasLight = LightCount >= 1;
+
+			for (int objIdx = 0; objIdx < ObjectCount; objIdx++)
+			{
+				Renderable* Object = SceneObjects[objIdx];
+
+				// Create Copy
+				TransformedVertexBuffer WorldData = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+				RasterUtils::TransformToWorld(WorldData, Object->Transform.GetWorldMatrix());
+
+				// should loop over lights
 				if (Renderer::DoShadows && HasLight)
 				{
 					// TODO Add more maps for supporting more lights
 					LightObject* Light = SceneLights[0];
 					// 3D Space -> Viewed Space -> Clipped Space
+
+					TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
 
 					// TODO add normal calc or switch to vertex shading
 					//if (Cam != nullptr && Renderer::ShouldCulltriangle(Proj.Points.Points[0], Proj.FaceNormal, Light->Transform.GetWorldPosition()))
@@ -843,86 +840,69 @@ namespace TerraPGE::Renderer
 					if (Light->Type == LightTypes::DirectionalLight)
 					{
 						const Matrix VpMatrix = Light->VpMatrices[0];
-						Proj.ApplyMatrix(VpMatrix);
+						RasterUtils::TransformToViewSpace(Projected, VpMatrix);
+						Projected.ApplyPerspectiveDivide();
+						Projected.ScaleGeometry(Vec3((float)((Renderer::ShadowMapWidth - 1) * 0.5f), (float)((Renderer::ShadowMapHeight - 1) * 0.5f), 1.0f));
+						Projected.TranslateGeometry(Vec3((float)((Renderer::ShadowMapWidth - 1) * 0.5f), (float)((Renderer::ShadowMapHeight - 1) * 0.5f), 0.0f));
 
-						Renderer::BaryCentricRasterizerDepth(&Proj, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+						for (const Triangle& Tri : Object->mesh->Triangles)
+						{
+							Renderer::BaryCentricRasterizerDepth(Projected, &Tri, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+						}
 					}
 					else if (Light->Type == LightTypes::PointLight)
 					{
 						for (int face = 0; face < 6; face++)
 						{
 							Matrix VpMatrix = SceneLights[0]->VpMatrices[face];
-							Proj.ApplyMatrix(VpMatrix);
+							RasterUtils::TransformToViewSpace(Projected, VpMatrix);
 
-							Renderer::BaryCentricRasterizerDepth(&Proj, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+							for (const Triangle& Tri : Object->mesh->Triangles)
+							{
+								Renderer::BaryCentricRasterizerDepth(Projected, &Tri, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+							}
 						}
+
+						TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
 					}
 				}
 			}
 		}
-	}
-
-	
-	void RenderEnvironment(EnvironmentRenderable** Objects, size_t Count)
-	{
-		//Vertex Shading
-
-		//for (int i = 0; i < Count; i++)
-		//{
-		//	Objects[i]->;
-		//}
-	}
 
 
-	void RenderSkybox(const float* Dst, const int W, const int H,  Camera* Cam, EnvironmentRenderable* sky)
-	{
-		if (sky == nullptr)
-			return;
-
-		const Matrix& Proj = Cam->GetProjectionMatrix();
-		const Matrix3x3 CamRot = Cam->GetRotationMatrix(); // rotation only
-		const float Fov = Cam->GetFov();
-		const float Aspect = Cam->GetAspectRatio();
-
-		for (int y = 0; y < H; ++y)
+		void RenderEnvironment(EnvironmentRenderable** Objects, size_t Count)
 		{
-			for (int x = 0; x < W; ++x)
+			//Vertex Shading
+
+			//for (int i = 0; i < Count; i++)
+			//{
+			//	Objects[i]->;
+			//}
+		}
+
+
+		void RenderSkybox(const float* Dst, const int W, const int H, Camera* Cam, EnvironmentRenderable* sky)
+		{
+			if (sky == nullptr)
+				return;
+
+			const Matrix& Proj = Cam->GetProjectionMatrix();
+			const Matrix3x3 CamRot = Cam->GetRotationMatrix(); // rotation only
+			const float Fov = Cam->GetFov();
+			const float Aspect = Cam->GetAspectRatio();
+
+			for (int y = 0; y < H; ++y)
 			{
-				Color skyColor = sky->Render(x, y, (1.0f / W), (1.0f / H), Fov, Aspect, CamRot);
+				for (int x = 0; x < W; ++x)
+				{
+					Color skyColor = sky->Render(x, y, (1.0f / W), (1.0f / H), Fov, Aspect, CamRot);
 
 
 
-				Renderer::RenderingCore::SetPixelFrameBuffer(Renderer::FrameBuffer, x, y, Renderer::sx, skyColor.R, skyColor.G, skyColor.B);
+					Renderer::RenderingCore::SetPixelFrameBuffer(Renderer::FrameBuffer, x, y, Renderer::sx, skyColor.R, skyColor.G, skyColor.B);
+				}
 			}
 		}
-	}
-
-
-	void RenderScene(Camera* Cam, Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, EnvironmentRenderable* Skybox = nullptr)
-	{
-		CodeTimer Timer;
-
-		Timer.Start();
-		Renderer::RenderSkybox(Renderer::FrameBuffer, Renderer::sx, Renderer::sy, Cam, Skybox);
-		float t = Timer.Stop();
-		Renderer::EnvironmentRendertime = t;
-
-		// multithreaded version not worth it
-		Timer.Start();
-		Renderer::RenderShadowMaps(SceneObjects, SceneLights, ObjectCount, LightCount, Renderer::ShadowMap, Cam);
-		t = Timer.Stop();
-		Renderer::RenderMeshDepthTime = t;
-
-		Timer.Start();
-		Renderer::RenderMeshes(Cam, SceneObjects, SceneLights, ObjectCount, LightCount);
-		t = Timer.Stop();
-		Renderer::RenderMeshTime = t;
-
-		Timer.Start();
-		Renderer::SwapFrameBuffer(Renderer::UseHDR, Renderer::DoGammaCorrection);
-		Renderer::EngineGdi->SetNeedsPixelsRedrawn();
-		t = Timer.Stop();
-		Renderer::PresentTime = t;
 	}
 
 
@@ -1360,6 +1340,7 @@ namespace TerraPGE::Renderer
 				SSE::RenderSkyboxByChunk(sky, Cam, y0, y1, width, height, Fov, Proj, CamRot);
 		}
 
+
 		inline void RenderSkybox(EnvironmentRenderable* sky, Camera* Cam, const uint64_t width, const uint64_t height)
 		{
 			const float Fov = Cam->GetFov();
@@ -1383,6 +1364,132 @@ namespace TerraPGE::Renderer
 		}
 
 
+		void RenderMesh(Camera* Cam, Renderable* Object, LightObject** SceneLights, size_t LightCount)
+		{
+			// initialize shader
+			ShaderArgs BaseArgs = ShaderArgs();
+			Vec3 WorldPos = Cam->Transform.GetWorldPosition();
+			Vec3 LDir = Cam->GetLookDirection();
+			Matrix* ViewMat = Cam->_GetViewMatrixPtr();
+			Matrix* ProjMat = Cam->_GetProjectionMatrixPtr();
+			Matrix* WorldMat = Object->Transform._GetWorldMatrixPtr();
+
+			TransformedVertexBuffer VertexData = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+
+			BaseArgs.BindUniform<ShaderTypes>(TPGE_SHDR_TYPE_, (ShaderTypes*)(&Object->SHADER_TYPE));
+			BaseArgs.BindUniform<Vec3>(TPGE_SHDR_CAMERA_POS_, &WorldPos);
+			BaseArgs.BindUniform<Vec3>(TPGE_SHDR_CAMERA_LDIR_, &LDir);
+			BaseArgs.BindUniform<Matrix>(TPGE_SHDR_CAMERA_VIEW_MATRIX_, ViewMat);
+			BaseArgs.BindUniform<Matrix>(TPGE_SHDR_CAMERA_PROJ_MATRIX_, ProjMat);
+			BaseArgs.BindUniform<Matrix>(TPGE_SHDR_OBJ_MATRIX_, WorldMat);
+			BaseArgs.BindUniform<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_, &SceneLights);
+			BaseArgs.BindUniform<size_t>(TPGE_SHDR_LIGHT_COUNT_, &LightCount);
+			BaseArgs.BindUniform<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER, &VertexData);
+
+			//   add sub mesh somewhere here
+			BaseArgs.BindUniform<Material>(TPGE_SHDR_MATERIAL_, Object->mesh->SubMeshes[0].material);
+			std::vector<Triangle> ClipSpaceTris = VertexShader_SIMD_SSE(VertexData, Cam, Object);
+			std::vector<Triangle> Clipped = Renderer::ClipAllTriangles(ClipSpaceTris, VertexData);
+			RasterUtils::ProjectToScreenSpace(VertexData, sx, sy);
+
+
+			for (const Triangle& ToDraw : Clipped)
+			{
+				// TODO make copy of shader args (non owning)
+				ShaderArgs Args = ShaderArgs(BaseArgs);
+
+				//SceneLights, LightCount
+				BaseArgs.BindUniform<Triangle>(TPGE_SHDR_TRI_, &ToDraw);
+
+
+				// Calc lighting (only if lighting is applied at a tri level)
+				if ((Renderer::DoLighting) && Object->SHADER_TYPE == ShaderTypes::SHADER_TRIANGLE)
+				{
+					Object->Shader(&Args);
+				}
+
+				Renderer::BaryCentricRasterizer(Renderer::FrameBuffer, Renderer::DepthBuffer, Renderer::sx, Renderer::sy, Renderer::ShadowMap, Renderer::ShadowMapWidth, Renderer::ShadowMapHeight, Object->Shader, &Args);
+				Args.DeleteData();
+			}
+		}
+
+
+		// Render function for rendering entire meshes
+		// Rendering Pipeline: Recieve call with mesh info including positions & lights sources -> Calc and apply world matrix + normals -> backface culling	
+		// -> Clipping + Frustum culling -> Call Draw Triangle from graphics API with shader supplied -> Shader called from triangle routine with pixel info + normals -> SetPixel
+		void RenderMeshes(Camera* Cam, Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount /*T&& Shader, const ShaderTypes SHADER_TYPE = ShaderTypes::SHADER_FRAGMENT*/)
+		{
+			// TODO MultiThread??
+			// TODO Allow vertex shaders (:
+			// Project and translate object 
+			RenderingUtils::PrepareLights(SceneLights, LightCount);
+
+			for (int i = 0; i < ObjectCount; i++)
+			{
+				TerraPGE::Renderer::SIMD::RenderMesh(Cam, SceneObjects[i], SceneLights, LightCount);
+			}
+		}
+
+
+		void RenderShadowMaps(Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, float* Buffer, Camera* Cam = nullptr)
+		{
+			// camptr is used for culling
+			bool HasLight = LightCount >= 1;
+
+			for (int objIdx = 0; objIdx < ObjectCount; objIdx++)
+			{
+				Renderable* Object = SceneObjects[objIdx];
+
+				// Create Copy
+				TransformedVertexBuffer WorldData = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+				RasterUtils::TransformToWorldSSE(WorldData, Object->Transform.GetWorldMatrix());
+
+				// should loop over lights
+				if (Renderer::DoShadows && HasLight)
+				{
+					// TODO Add more maps for supporting more lights
+					LightObject* Light = SceneLights[0];
+					// 3D Space -> Viewed Space -> Clipped Space
+
+					TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
+
+					// TODO add normal calc or switch to vertex shading
+					//if (Cam != nullptr && Renderer::ShouldCulltriangle(Proj.Points.Points[0], Proj.FaceNormal, Light->Transform.GetWorldPosition()))
+					//	continue;
+
+					if (Light->Type == LightTypes::DirectionalLight)
+					{
+						const Matrix VpMatrix = Light->VpMatrices[0];
+						RasterUtils::TransformToViewSpaceSSE(Projected, VpMatrix);
+						Projected.ApplyPerspectiveDivideSSE();
+						Projected.ScaleGeometrySSE(Vec3((float)((Renderer::ShadowMapWidth - 1) * 0.5f), (float)((Renderer::ShadowMapHeight - 1) * 0.5f), 1.0f));
+						Projected.TranslateGeometrySSE(Vec3((float)((Renderer::ShadowMapWidth - 1) * 0.5f), (float)((Renderer::ShadowMapHeight - 1) * 0.5f), 0.0f));
+
+						for (const Triangle& Tri : Object->mesh->Triangles)
+						{
+							Renderer::BaryCentricRasterizerDepth(Projected, &Tri, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+						}
+					}
+					else if (Light->Type == LightTypes::PointLight)
+					{
+						for (int face = 0; face < 6; face++)
+						{
+							Matrix VpMatrix = SceneLights[0]->VpMatrices[face];
+							RasterUtils::TransformToViewSpaceSSE(Projected, VpMatrix);
+
+							for (const Triangle& Tri : Object->mesh->Triangles)
+							{
+								Renderer::BaryCentricRasterizerDepth(Projected, &Tri, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+							}
+						}
+
+						TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
+					}
+				}
+			}
+		}
+
+
 		void RenderScene(Camera* Cam, Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, EnvironmentRenderable* Skybox = nullptr)
 		{
 			if (SimdInfo.AVX2)
@@ -1390,18 +1497,18 @@ namespace TerraPGE::Renderer
 				CodeTimer Timer;
 
 				Timer.Start();
-				Renderer::RenderSkybox(Renderer::FrameBuffer, Renderer::sx, Renderer::sy, Cam, Skybox);
+				Renderer::ScalarRendering::RenderSkybox(Renderer::FrameBuffer, Renderer::sx, Renderer::sy, Cam, Skybox);
 				float t = Timer.Stop();
 				Renderer::EnvironmentRendertime = t;
 
 				// multithreaded version not worth it
 				Timer.Start();
-				Renderer::RenderShadowMaps(SceneObjects, SceneLights, ObjectCount, LightCount, Renderer::ShadowMap);
+				RenderShadowMaps(SceneObjects, SceneLights, ObjectCount, LightCount, Renderer::ShadowMap);
 				t = Timer.Stop();
 				Renderer::RenderMeshDepthTime = t;
 
 				Timer.Start();
-				Renderer::RenderMeshes(Cam, SceneObjects, SceneLights, ObjectCount, LightCount);
+				RenderMeshes(Cam, SceneObjects, SceneLights, ObjectCount, LightCount);
 				t = Timer.Stop();
 				Renderer::RenderMeshTime = t;
 
@@ -1416,18 +1523,18 @@ namespace TerraPGE::Renderer
 				CodeTimer Timer;
 
 				Timer.Start();
-				Renderer::RenderSkybox(Renderer::FrameBuffer, Renderer::sx, Renderer::sy, Cam, Skybox);
+				Renderer::ScalarRendering::RenderSkybox(Renderer::FrameBuffer, Renderer::sx, Renderer::sy, Cam, Skybox);
 				float t = Timer.Stop();
 				Renderer::EnvironmentRendertime = t;
 
 				// multithreaded version not worth it
 				Timer.Start();
-				Renderer::RenderShadowMaps(SceneObjects, SceneLights, ObjectCount, LightCount, Renderer::ShadowMap);
+				RenderShadowMaps(SceneObjects, SceneLights, ObjectCount, LightCount, Renderer::ShadowMap);
 				t = Timer.Stop();
 				Renderer::RenderMeshDepthTime = t;
 
 				Timer.Start();
-				Renderer::RenderMeshes(Cam, SceneObjects, SceneLights, ObjectCount, LightCount);
+				Renderer::SIMD::RenderMeshes(Cam, SceneObjects, SceneLights, ObjectCount, LightCount);
 				t = Timer.Stop();
 				Renderer::RenderMeshTime = t;
 				//Renderer::RenderEnvironment();
@@ -1569,7 +1676,7 @@ namespace TerraPGE::Renderer
 			Core::ThreadPool.WaitUntilAllTasksFinished();
 		}
 
-
+		/*
 		// not worth it currently (maybe one thread per shadow map would be better since its such a quick op) TODO
 		void RenderShadowMaps(Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, float* Buffer)
 		{
@@ -1618,7 +1725,7 @@ namespace TerraPGE::Renderer
 				}
 			}
 		}
-
+		*/
 
 		void RenderScene(Camera* Cam, Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, EnvironmentRenderable* Skybox = nullptr)
 		{
@@ -1631,12 +1738,12 @@ namespace TerraPGE::Renderer
 
 			// multithreaded version not worth it
 			Timer.Start();
-			Renderer::RenderShadowMaps(SceneObjects, SceneLights, ObjectCount, LightCount, Renderer::ShadowMap, Cam);
+			Renderer::ScalarRendering::RenderShadowMaps(SceneObjects, SceneLights, ObjectCount, LightCount, Renderer::ShadowMap, Cam);
 			t = Timer.Stop();
 			Renderer::RenderMeshDepthTime = t;
 
 			Timer.Start();
-			Renderer::RenderMeshes(Cam, SceneObjects, SceneLights, ObjectCount, LightCount);
+			Renderer::ScalarRendering::RenderMeshes(Cam, SceneObjects, SceneLights, ObjectCount, LightCount);
 			t = Timer.Stop();
 			Renderer::RenderMeshTime = t;
 			//Renderer::RenderEnvironment();
@@ -1652,6 +1759,41 @@ namespace TerraPGE::Renderer
 	namespace _GPU
 	{
 
+	}
+
+
+	// called once per rendering pass and sets all callbacks 
+	void _SetCallbacks()
+	{
+
+	}
+
+
+	void RenderScene(Camera* Cam, Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, EnvironmentRenderable* Skybox = nullptr)
+	{
+		CodeTimer Timer;
+
+		Timer.Start();
+		Renderer::ScalarRendering::RenderSkybox(Renderer::FrameBuffer, Renderer::sx, Renderer::sy, Cam, Skybox);
+		float t = Timer.Stop();
+		Renderer::EnvironmentRendertime = t;
+
+		// multithreaded version not worth it
+		Timer.Start();
+		Renderer::ScalarRendering::RenderShadowMaps(SceneObjects, SceneLights, ObjectCount, LightCount, Renderer::ShadowMap, Cam);
+		t = Timer.Stop();
+		Renderer::RenderMeshDepthTime = t;
+
+		Timer.Start();
+		Renderer::ScalarRendering::RenderMeshes(Cam, SceneObjects, SceneLights, ObjectCount, LightCount);
+		t = Timer.Stop();
+		Renderer::RenderMeshTime = t;
+
+		Timer.Start();
+		Renderer::RenderingCore::SwapFrameBuffer(Renderer::UseHDR, Renderer::DoGammaCorrection);
+		Renderer::EngineGdi->SetNeedsPixelsRedrawn();
+		t = Timer.Stop();
+		Renderer::PresentTime = t;
 	}
 }
 

@@ -51,7 +51,7 @@ class ExampleScene : public TerraPGE::Scene
 
 	TerraPGE::Renderable* SpawnCubeAt(Vec3 Position)
 	{
-		return DEBUG_NEW TerraPGE::Renderable(CubeMesh2, this->MainCamera, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Position, TerraPGE::EngineShaders::Shader_Frag_Phong_Shadows);
+		return DEBUG_NEW TerraPGE::Renderable(CubeMesh2, this->MainCamera, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Position, TerraPGE::EngineShaders::DefaultShader);
 	}
 
 
@@ -80,8 +80,8 @@ class ExampleScene : public TerraPGE::Scene
 		this->WorldBlockMat = Material::CreateMaterial(SoftUnlitMatAmbient, SoftUnlitMatDiffuse, SoftUnlitMatSpecular, 32.0f, "Unlit");
 		this->CubeMat = Material::CreateMaterial(SoftUnlitMatAmbient, SoftUnlitMatDiffuse, SoftUnlitMatSpecular, 32.0f, "SmileCubemat");
 		CubeMat->AddTexture(Txt);
-		this->CubeMsh = DEBUG_NEW Cube(1, 1, 1, CubeMat);
-		this->CubeMesh2 = DEBUG_NEW Cube(1, 1, 1, WorldBlockMat);
+		this->CubeMsh = DEBUG_NEW PrimitiveMeshes::Cube(1, 1, 1, CubeMat);
+		this->CubeMesh2 = DEBUG_NEW PrimitiveMeshes::Cube(1, 1, 1, WorldBlockMat);
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
 
@@ -96,19 +96,21 @@ class ExampleScene : public TerraPGE::Scene
 		Ak47Render = DEBUG_NEW TerraPGE::Renderable(CubeMesh2, this->MainCamera, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 6.f, 4.0f), TerraPGE::EngineShaders::DefaultShader);
 		PlaneRender = DEBUG_NEW TerraPGE::Renderable(Plane, this->MainCamera, Vec3(2.0f, 1.0f, 2.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, 0.0f), TerraPGE::EngineShaders::DefaultShader);
 		//TerraPGE::EngineShaders::Shader_Frag_Phong         Shader_Texture_Only
-		AABBColliderParams params = Collider::CalculateAABB(Ak47Render->mesh->Triangles);
+		AABBColliderParams params = Collider::CalculateAABB(Ak47Render->mesh);
 		Ak47Render->AddAABBCollider(params, 1.0f, 0.2f, DEFAULT_LAYER, COLLISION_MASK_EVERYTHING, InitialVelocity);
 		Ak47Render->collider.body.KineticFriction = ICE_KINETIC_FRICTION;
 		Ak47Render->collider.body.restitution = 0.35f;
 		CubeRender->AddAABBCollider(params, 5, 0.5f);
 
-		params = Collider::CalculateAABB(PlaneRender->mesh->Triangles);
+		params = Collider::CalculateAABB(PlaneRender->mesh);
 		PlaneRender->AddAABBCollider(params, 1000.0f, 0.1f);
 		PlaneRender->collider.body.KineticFriction = ICE_KINETIC_FRICTION;
 		PlaneRender->collider.PhysicsEnabled = false;
 
 		//this->SlRender = DEBUG_NEW TerraPGE::Renderable(&(sl.LightMesh), (this->MainCamera), Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), sl.Transform.GetLocalPosition(), TerraPGE::EngineShaders::Shader_Frag_Phong, ShaderTypes::SHADER_FRAGMENT);
 		SettingsTh = std::thread(ExampleScene::Settings, this);
+
+		//this->SkyboxToRender = nullptr;
 
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
@@ -120,6 +122,7 @@ class ExampleScene : public TerraPGE::Scene
 		//		for (int y = 0; y <= 0; y++) 
 		//		{
 		//			TerraPGE::Renderable* Block = SpawnCubeAt(Vec3(x,y,z));
+		//			Block->mesh->ForceMatInfo(CubeMat);
 		//			WorldCubes.push_back(Block);
 		//		}
 		//	}
@@ -499,7 +502,7 @@ class ExampleScene : public TerraPGE::Scene
 		{
 			RaycastHit Out;
 
-			if (RaycastMesh(ray, obj->mesh->Triangles, &Out, obj->Transform._GetWorldMatrixPtr()))
+			if (RaycastMesh(ray, obj->mesh, &Out, obj->Transform._GetWorldMatrixPtr()))
 			{
 				if (Out.distance < Closest)
 				{
@@ -519,11 +522,11 @@ class ExampleScene : public TerraPGE::Scene
 
 		this->AddToRenderQueue(CubeRender);
 		this->AddToRenderQueue(PlaneRender);
-		this->AddToRenderQueue(Ak47Render);
+		//this->AddToRenderQueue(Ak47Render);
 
 		//for (TerraPGE::Renderable* Block : WorldCubes)
 		//{
-			//ToRender->push_back(Block);
+		//	this->AddToRenderQueue(Block);
 		//}
 
 		this->AddLight(&Dl);

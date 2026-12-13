@@ -31,8 +31,8 @@ namespace TerraPGE::Core
 
 	// move all to TPGE
 	static bool FpsEngineCounter = true;
-	static bool DoMultiThreading = true;
-	static bool SimdAcceleration = true;
+	static bool DoMultiThreading = false;
+	static bool SimdAcceleration = false;
 	static bool GpuAcceleration = false;
 
 	static ThreadManager ThreadPool;

@@ -637,6 +637,54 @@ public:
 	}
 
 
+	Vec4 SubtractXYZ(const Vec4& b) const
+	{
+		return
+		{
+			x - b.x,
+			y - b.y,
+			z - b.z,
+			w
+		};
+	}
+
+
+	Vec4 AddXYZ(const Vec4& b) const
+	{
+		return
+		{
+			x - b.x,
+			y - b.y,
+			z - b.z,
+			w
+		};
+	}
+
+
+	Vec4 MultiplyXYZ(const Vec4& b) const
+	{
+		return
+		{
+			x * b.x,
+			y * b.y,
+			z * b.z,
+			w * this->w
+		};
+	}
+
+
+	Vec4 DivideXYZ(const Vec4& b) const
+	{
+		return
+		{
+			x / b.x,
+			y / b.y,
+			z / b.z,
+			w / this->w
+		};
+	}
+
+
 	Vec4 operator * (const Matrix& b) const;
 
 
@@ -704,7 +752,7 @@ public:
 			this->x * b,
 			this->y * b,
 			this->z * b,
-			this->w
+			this->w * b
 		};
 	}
 
@@ -716,7 +764,7 @@ public:
 			this->x / b,
 			this->y / b,
 			this->z / b,
-			this->w
+			this->w / b
 		};
 	}
 
@@ -728,7 +776,7 @@ public:
 			this->x - b.x,
 			this->y - b.y,
 			this->z - b.z,
-			this->w
+			this->w - b.w,
 		};
 	}
 
@@ -740,7 +788,7 @@ public:
 			this->x + b.x,
 			this->y + b.y,
 			this->z + b.z,
-			this->w
+			this->w + b.w
 		};
 	}
 
