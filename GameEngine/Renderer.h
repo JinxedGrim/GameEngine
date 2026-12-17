@@ -46,6 +46,9 @@ namespace TerraPGE::Renderer
 	static int CpuCores = 0;
 
 	static float RenderMeshDepthTime = 0.0f;
+	static float DepthLongestRasterization = 0.0f;
+	static float ShadowLongestRasterization = 0.0f;
+	static float MeshLongestRasterization = 0.0f;
 	static float RenderMeshTime = 0.0f;
 	static float EnvironmentRendertime = 0.0f;
 	static float PresentTime = 0.0f;
@@ -747,6 +750,8 @@ namespace TerraPGE::Renderer
 		void RenderMesh(Camera* Cam, Renderable* Object, LightObject** SceneLights, size_t LightCount)
 		{
 			// initialize shader
+			CodeTimer Timer;
+
 			ShaderArgs BaseArgs = ShaderArgs();
 			Vec3 WorldPos = Cam->Transform.GetWorldPosition();
 			Vec3 LDir = Cam->GetLookDirection();
@@ -791,7 +796,14 @@ namespace TerraPGE::Renderer
 					Object->Shader(&Args);
 				}
 
+				Timer.Start();
 				Renderer::BaryCentricRasterizer(Renderer::FrameBuffer, Renderer::DepthBuffer, Renderer::sx, Renderer::sy, Renderer::ShadowMap, Renderer::ShadowMapWidth, Renderer::ShadowMapHeight, Object->Shader, &Args);
+				float RasterTime = Timer.Stop();
+
+				if (MeshLongestRasterization < RasterTime)
+					MeshLongestRasterization = RasterTime;
+
+				
 				Args.DeleteData();
 			}
 		}
@@ -813,19 +825,23 @@ namespace TerraPGE::Renderer
 
 		void RenderShadowMaps(Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, float* Buffer, Camera* Cam = nullptr)
 		{
+			CodeTimer Timer;
 			// camptr is used for culling
 			bool HasLight = LightCount >= 1;
+
+			TransformedVertexBuffer WorldData = TransformedVertexBuffer();
+			TransformedVertexBuffer Projected = TransformedVertexBuffer();
 
 			for (int objIdx = 0; objIdx < ObjectCount; objIdx++)
 			{
 				Renderable* Object = SceneObjects[objIdx];
 
 				// Create Copy
-				TransformedVertexBuffer WorldData = TransformedVertexBuffer(Object->mesh->_VertBuffer);
+				WorldData.CopyFrom(Object->mesh->_VertBuffer);
 
 				RasterUtils::TransformToWorld(WorldData, Object->Transform.GetWorldMatrix());
 
-				TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
+				Projected.CopyFrom(WorldData);
 
 				// should loop over lights
 				if (Renderer::DoShadows && HasLight)
@@ -852,7 +868,13 @@ namespace TerraPGE::Renderer
 
 						for (const Triangle& Tri : Clipped)
 						{
+							Timer.Start();
 							Renderer::BaryCentricRasterizerDepth(Projected, &Tri, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+
+							float RasterTime = Timer.Stop();
+
+							if (ShadowLongestRasterization < RasterTime)
+								ShadowLongestRasterization = RasterTime;
 						}
 					}
 					else if (Light->Type == LightTypes::PointLight)
@@ -871,12 +893,18 @@ namespace TerraPGE::Renderer
 
 							for (const Triangle& Tri : Clipped)
 							{
+								Timer.Start();
 								Renderer::BaryCentricRasterizerDepth(Projected, &Tri, Renderer::ShadowMap, (SIZE_T)Renderer::ShadowMapWidth, (SIZE_T)Renderer::ShadowMapHeight);
+
+								float RasterTime = Timer.Stop();
+
+								if (ShadowLongestRasterization < RasterTime)
+									ShadowLongestRasterization = RasterTime;
 							}
 						}
 					}
 
-					TransformedVertexBuffer Projected = TransformedVertexBuffer(WorldData);
+					Projected.CopyFrom(WorldData);
 				}
 			}
 		}
@@ -1783,6 +1811,10 @@ namespace TerraPGE::Renderer
 	void RenderScene(Camera* Cam, Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, EnvironmentRenderable* Skybox = nullptr)
 	{
 		CodeTimer Timer;
+
+		DepthLongestRasterization = 0.0f;
+		ShadowLongestRasterization = 0.0f;
+		MeshLongestRasterization = 0.0f;
 
 		Timer.Start();
 		Renderer::ScalarRendering::RenderSkybox(Renderer::FrameBuffer, Renderer::sx, Renderer::sy, Cam, Skybox);

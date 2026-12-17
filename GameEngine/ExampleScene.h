@@ -529,7 +529,7 @@ class ExampleScene : public TerraPGE::Scene
 		//	this->AddToRenderQueue(Block);
 		//}
 		//this->sl.LightMesh = this->SlRender->mesh;
-		this->AddLight(&sl);
+		this->AddLight(&Dl);
 
 		HoveredRend = GetHoveredObj(this->GetObjects());
 	}
@@ -579,7 +579,9 @@ class ExampleScene : public TerraPGE::Scene
 			static const std::string FrameTimeStr = "    RenderTime: ";
 			static const std::string EnvTimeStr = "    Environment: ";
 			static const std::string SmTimeStr = "    ShadowMapping: ";
+			static const std::string SmTimeLStr = "    Longest Shadow Raster: ";
 			static const std::string MrTimeStr = "    Mesh Rendering: ";
+			static const std::string MrTimeLStr = "    Longest Mesh Raster: ";
 			static const std::string PrTimeStr = "    PresentationTime: ";
 			static const std::string CpuStr = "    CPU: ";
 			static const std::wstring GpuStr = L"    GPU: ";
@@ -639,7 +641,10 @@ class ExampleScene : public TerraPGE::Scene
 					PhysTimeStr << TerraPGE::PhysTime << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<
 					EnvTimeStr << TerraPGE::Renderer::EnvironmentRendertime << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<
 					SmTimeStr << TerraPGE::Renderer::RenderMeshDepthTime << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<
+					SmTimeLStr << TerraPGE::Renderer::ShadowLongestRasterization << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<
 					MrTimeStr << TerraPGE::Renderer::RenderMeshTime << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<
+					MrTimeLStr << TerraPGE::Renderer::MeshLongestRasterization << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<
+
 					PrTimeStr << TerraPGE::Renderer::PresentTime << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN  <<
 
 					MultiThreadingStr << TerraPGE::Core::DoMultiThreading << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<

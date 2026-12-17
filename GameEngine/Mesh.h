@@ -478,6 +478,11 @@ struct TransformedVertexBuffer
 	}
 
 
+	TransformedVertexBuffer()
+	{
+	}
+
+
 	void ScaleGeometry(const Vec3& factor)
 	{
 		for (size_t i = 0; i < Vertices.size(); i += 4)
@@ -1150,6 +1155,63 @@ struct TransformedVertexBuffer
 			DestData[DestOffset + 2] = SourceData[SourceOffset + 2];
 			DestData[DestOffset + 3] = 1.0f;
 		}
+	}
+
+
+	void CopyFrom(const TransformedVertexBuffer& Source)
+	{
+		if (Vertices.size() != Source.Vertices.size())
+			Vertices.resize(Source.Vertices.size());
+
+		if (VertexNormals.size() != Source.VertexNormals.size())
+			VertexNormals.resize(Source.VertexNormals.size());
+
+		if (TexCoords.size() != Source.TexCoords.size())
+			TexCoords.resize(Source.TexCoords.size());
+
+		if (WorldSpaceVerts.size() != Source.WorldSpaceVerts.size())
+			WorldSpaceVerts.resize(Source.WorldSpaceVerts.size());
+
+		if (ReciprocalW.size() != Source.ReciprocalW.size())
+			ReciprocalW.resize(Source.ReciprocalW.size());
+
+		memcpy(Vertices.data(), Source.Vertices.data(), Vertices.size() * sizeof(float));
+		memcpy(VertexNormals.data(), Source.VertexNormals.data(), VertexNormals.size() * sizeof(float));
+		memcpy(TexCoords.data(), Source.TexCoords.data(), TexCoords.size() * sizeof(float));
+		memcpy(WorldSpaceVerts.data(), Source.WorldSpaceVerts.data(), WorldSpaceVerts.size() * sizeof(float));
+		memcpy(ReciprocalW.data(), Source.ReciprocalW.data(), ReciprocalW.size() * sizeof(float));
+	}
+
+	void CopyFrom(const VertexBuffer& Source)
+	{
+		const size_t VertexCount = Source.Vertices.size() / 3;
+		const size_t TransformedVertexCount = VertexCount * 4;
+
+		if (Vertices.size() != TransformedVertexCount)
+			Vertices.resize(TransformedVertexCount);
+
+		if (VertexNormals.size() != Source.VertexNormals.size())
+			VertexNormals.resize(Source.VertexNormals.size());
+
+		if (TexCoords.size() != Source.TexCoords.size())
+			TexCoords.resize(Source.TexCoords.size());
+
+		const float* SourceData = Source.Vertices.data();
+		float* DestData = Vertices.data();
+
+		for (size_t Index = 0; Index < VertexCount; Index++)
+		{
+			DestData[0] = SourceData[0];
+			DestData[1] = SourceData[1];
+			DestData[2] = SourceData[2];
+			DestData[3] = 1.0f;
+
+			SourceData += 3;
+			DestData += 4;
+		}
+
+		memcpy(VertexNormals.data(), Source.VertexNormals.data(), VertexNormals.size() * sizeof(float));
+		memcpy(TexCoords.data(), Source.TexCoords.data(), TexCoords.size() * sizeof(float));
 	}
 
 

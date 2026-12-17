@@ -55,11 +55,34 @@ namespace TerraPGE::Renderer
 		float Beta;
 		float Gamma;
 
+		float InvW0;
+		float InvW1;
+		float InvW2;
+		float Denominator = 0.0f;
+		float ReciprocalDenominator = 0.0f;
+
+
+		//  should be called AFTER setting InvW!
 		void SetBary(const float A, const float B, const float G)
 		{
 			this->Alpha = A;
 			this->Beta = B;
 			this->Gamma = G;
+
+			Denominator =
+				Alpha * InvW0 +
+				Beta * InvW1 +
+				Gamma * InvW2;
+
+			ReciprocalDenominator = 1.0f / Denominator;
+		}
+
+
+		void SetInvW(const float w0, const float w1, const float w2)
+		{
+			this->InvW0 = w0;
+			this->InvW1 = w1;
+			this->InvW2 = w2;
 		}
 
 
@@ -69,25 +92,13 @@ namespace TerraPGE::Renderer
 		}
 
 
-		const float PerspectiveCorrectInterpolate(float Val0, float Val1, float Val2, float w0, float w1, float w2)
+		const float PerspectiveCorrectInterpolate(float Val0, float Val1, float Val2)
 		{
 			// Undivide && interpolate
+			//float InterpolatedW = this->NaiveInterpolate(InvW0, InvW1, InvW2);
 
-			if (w0 == 0)
-				w0 = FLOAT_LOWEST;
-			if (w1 == 0)
-				w1 = FLOAT_LOWEST;
-			if (w2 == 0)
-				w2 = FLOAT_LOWEST;
-
-			float InvW0 = 1 / w0;
-			float InvW1 = 1 / w1;
-			float InvW2 = 1 / w2;
-
-			float InterpolatedW = this->NaiveInterpolate(InvW0, InvW1, InvW2);
-
-			if (InterpolatedW <= 0.0f)
-				InterpolatedW = FLOAT_LOWEST;
+			//if (InterpolatedW <= 0.0f)
+				//InterpolatedW = FLOAT_LOWEST;
 
 			// 
 			float vInterpolated =
@@ -96,7 +107,7 @@ namespace TerraPGE::Renderer
 				(Val2 * InvW2) * this->Gamma;
 
 			// 
-			return vInterpolated / InterpolatedW;
+			return vInterpolated * ReciprocalDenominator;;
 		}
 	};
 
@@ -550,21 +561,31 @@ namespace TerraPGE::Renderer
 
 		Vec3 n0 = ScreenSpaceTri->GetNormals(InputVertexData, 0), n1 = ScreenSpaceTri->GetNormals(InputVertexData, 1), n2 = ScreenSpaceTri->GetNormals(InputVertexData, 2);
 
-
-		if (n0.LengthSquared() == 0.0f && n1.LengthSquared() == 0.0f && n2.LengthSquared() == 0.0f)
-		{
-			assert("empty normals");
-		}
-
-
 		Vec4 world0 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 0);
 		Vec4 world1 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 1);
 		Vec4 world2 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 2);
+		float w0 = v0.w;
+		float w1 = v1.w;
+		float w2 = v2.w;
+
+		if (w0 == 0)
+			w0 = FLOAT_LOWEST;
+		if (w1 == 0)
+			w1 = FLOAT_LOWEST;
+		if (w2 == 0)
+			w2 = FLOAT_LOWEST;
+
+		float InvW0 = 1 / w0;
+		float InvW1 = 1 / w1;
+		float InvW2 = 1 / w2;
 
 		const float v1y_Sub_v2y = v1.y - v2.y;
 		const float v2y_Sub_v0y = v2.y - v0.y;
 		const float v0x_Sub_v2x = v0.x - v2.x;
 		const float v2x_Sub_v1x = v2.x - v1.x;
+
+		Interp.SetInvW(InvW0, InvW1, InvW2);
+
 
 		// Triangle bounding box
 		int minX = std::max(0, (int)std::floor(std::min({ v0.x, v1.x, v2.x })));
@@ -578,15 +599,40 @@ namespace TerraPGE::Renderer
 		if (triArea == 0.0f) return; // Degenerate triangle
 		float invArea = 1 / triArea;
 
+		// Calculate barycentric coordinates at the first pixel center
+		const float AlphaStepX = v1y_Sub_v2y * invArea;
+		const float BetaStepX = v2y_Sub_v0y * invArea;
+
+		const float AlphaStepY = v2x_Sub_v1x * invArea;
+		const float BetaStepY = v0x_Sub_v2x * invArea;
+		const float StartX = (float)minX + 0.5f;
+		const float StartY = (float)minY + 0.5f;
+
+		const float StartAlpha =
+			(v1y_Sub_v2y * (StartX - v2.x) +
+				v2x_Sub_v1x * (StartY - v2.y)) * invArea;
+
+		const float StartBeta =
+			(v2y_Sub_v0y * (StartX - v2.x) +
+				v0x_Sub_v2x * (StartY - v2.y)) * invArea;
+
+		// Incremental rasterization
+		float RowAlpha = StartAlpha;
+		float RowBeta = StartBeta;
+
 		for (int y = minY; y <= maxY; y++)
 		{
-			for (int x = minX; x <= maxX; x++)
+			float alpha = RowAlpha;
+			float beta = RowBeta;
+
+			int PixelIdx = ContIdx(minX, y, ScreenWidth);
+
+			for (int x = minX; x <= maxX; x++, alpha += AlphaStepX, beta += BetaStepX, PixelIdx++)
 			{
-				int idx = ContIdx(x, y, ScreenWidth);
 				MidPixel = (x * 2 == ScreenWidth && y * 2 == ScreenHeight);
 				// Compute barycentric coordinates
-				float alpha = (v1y_Sub_v2y * ((x + 0.5f) - v2.x) + (v2x_Sub_v1x) * ((y + 0.5f) - v2.y)) * invArea;
-				float beta = (v2y_Sub_v0y * ((x + 0.5f) - v2.x) + (v0x_Sub_v2x) * ((y + 0.5f) - v2.y)) * invArea;
+				//float alpha = (v1y_Sub_v2y * ((x + 0.5f) - v2.x) + (v2x_Sub_v1x) * ((y + 0.5f) - v2.y)) * invArea;
+				//float beta = (v2y_Sub_v0y * ((x + 0.5f) - v2.x) + (v0x_Sub_v2x) * ((y + 0.5f) - v2.y)) * invArea;
 				float gamma = 1.0f - alpha - beta;
 
 				//				if (triArea < 0.0f)
@@ -597,7 +643,8 @@ namespace TerraPGE::Renderer
 				//					gamma = -gamma;
 				//				}
 
-				if (alpha < 0 || beta < 0 || gamma < 0) continue;
+				if (alpha < 0 || beta < 0 || gamma < 0)
+					continue;
 
 				if (false)
 				{
@@ -606,11 +653,17 @@ namespace TerraPGE::Renderer
 				}
 
 				Interp.SetBary(alpha, beta, gamma);
-				float Depth = Interp.PerspectiveCorrectInterpolate(v0.z, v1.z, v2.z, v0.w, v1.w, v2.w);
 
-				if (Depth < DepthBuffer[idx] || SkipDepthTesting)
+				float Depth =
+					alpha * v0.z +
+					beta * v1.z +
+					gamma * v2.z;
+
+				//float Depth = Interp.PerspectiveCorrectInterpolate(v0.z, v1.z, v2.z);
+
+				if (Depth < DepthBuffer[PixelIdx] || SkipDepthTesting)
 				{
-					DepthBuffer[idx] = Depth;
+					DepthBuffer[PixelIdx] = Depth;
 
 					if (DebugDepthBuffer)
 					{
@@ -627,14 +680,14 @@ namespace TerraPGE::Renderer
 					float ShadowDepth = 0.0f;
 
 					Vec3 InterpolatedWorldPos;
-					InterpolatedWorldPos.x = Interp.PerspectiveCorrectInterpolate(world0.x, world1.x, world2.x, v0.w, v1.w, v2.w);
-					InterpolatedWorldPos.y = Interp.PerspectiveCorrectInterpolate(world0.y, world1.y, world2.y, v0.w, v1.w, v2.w);
-					InterpolatedWorldPos.z = Interp.PerspectiveCorrectInterpolate(world0.z, world1.z, world2.z, v0.w, v1.w, v2.w);
+					InterpolatedWorldPos.x = Interp.PerspectiveCorrectInterpolate(world0.x, world1.x, world2.x);
+					InterpolatedWorldPos.y = Interp.PerspectiveCorrectInterpolate(world0.y, world1.y, world2.y);
+					InterpolatedWorldPos.z = Interp.PerspectiveCorrectInterpolate(world0.z, world1.z, world2.z);
 
 					Vec3 InterpolatedNormal;
-					InterpolatedNormal.x = Interp.PerspectiveCorrectInterpolate(n0.x, n1.x, n2.x, v0.w, v1.w, v2.w);
-					InterpolatedNormal.y = Interp.PerspectiveCorrectInterpolate(n0.y, n1.y, n2.y, v0.w, v1.w, v2.w);
-					InterpolatedNormal.z = Interp.PerspectiveCorrectInterpolate(n0.z, n1.z, n2.z, v0.w, v1.w, v2.w);
+					InterpolatedNormal.x = Interp.PerspectiveCorrectInterpolate(n0.x, n1.x, n2.x);
+					InterpolatedNormal.y = Interp.PerspectiveCorrectInterpolate(n0.y, n1.y, n2.y);
+					InterpolatedNormal.z = Interp.PerspectiveCorrectInterpolate(n0.z, n1.z, n2.z);
 
 
 					if (false)
@@ -701,9 +754,9 @@ namespace TerraPGE::Renderer
 						else if (RenderMaterial->DiffuseMap != nullptr)
 						{
 							Vec3 uvw;
-							uvw.x = Interp.PerspectiveCorrectInterpolate(uvw0.x, uvw1.x, uvw2.x, v0.w, v1.w, v2.w);
-							uvw.y = Interp.PerspectiveCorrectInterpolate(uvw0.y, uvw1.y, uvw2.y, v0.w, v1.w, v2.w);
-							uvw.z = Interp.PerspectiveCorrectInterpolate(uvw0.z, uvw1.z, uvw2.z, v0.w, v1.w, v2.w);
+							uvw.x = Interp.PerspectiveCorrectInterpolate(uvw0.x, uvw1.x, uvw2.x);
+							uvw.y = Interp.PerspectiveCorrectInterpolate(uvw0.y, uvw1.y, uvw2.y);
+							uvw.z = Interp.PerspectiveCorrectInterpolate(uvw0.z, uvw1.z, uvw2.z);
 
 							*UVW = { uvw.x / uvw.z, uvw.y / uvw.z, uvw.z };
 							EngineShaders::Shader_Sample_Texture(Input);
@@ -720,9 +773,9 @@ namespace TerraPGE::Renderer
 						// Fragment Shader dispatch
 						float w = uvw0.z;
 						Vec3 uvw;
-						uvw.x = Interp.PerspectiveCorrectInterpolate(uvw0.x, uvw1.x, uvw2.x, v0.w, v1.w, v2.w);
-						uvw.y = Interp.PerspectiveCorrectInterpolate(uvw0.y, uvw1.y, uvw2.y, v0.w, v1.w, v2.w);
-						uvw.z = Interp.PerspectiveCorrectInterpolate(uvw0.z, uvw1.z, uvw2.z, v0.w, v1.w, v2.w);
+						uvw.x = Interp.PerspectiveCorrectInterpolate(uvw0.x, uvw1.x, uvw2.x);
+						uvw.y = Interp.PerspectiveCorrectInterpolate(uvw0.y, uvw1.y, uvw2.y);
+						uvw.z = Interp.PerspectiveCorrectInterpolate(uvw0.z, uvw1.z, uvw2.z);
 
 						// Set up some shader args and call fragment shader
 						Vec3 BaryCoords = Vec3(alpha, beta, gamma);
@@ -747,7 +800,11 @@ namespace TerraPGE::Renderer
 					//COLORREF PixelClr = RGB(PixelRoundFloor(FragmentColor->R), PixelRoundFloor(FragmentColor->G), PixelRoundFloor(FragmentColor->B));
 					//Gdi->QuickSetPixel(x, y, PixelClr);
 				}
+
 			}
+
+			RowAlpha += AlphaStepY;
+			RowBeta += BetaStepY;
 		}
 
 		//BaseArgs->Delete();
@@ -767,44 +824,104 @@ namespace TerraPGE::Renderer
 		const float v0x_Sub_v2x = v0.x - v2.x;
 		const float v2x_Sub_v1x = v2.x - v1.x;
 
-		BaryCoords Interp;
+		float w0 = v0.w;
+		float w1 = v1.w;
+		float w2 = v2.w;
+
+		if (w0 == 0)
+			w0 = FLOAT_LOWEST;
+		if (w1 == 0)
+			w1 = FLOAT_LOWEST;
+		if (w2 == 0)
+			w2 = FLOAT_LOWEST;
+
+		const float InvW0 = 1 / w0;
+		const float InvW1 = 1 / w1;
+		const float InvW2 = 1 / w2;
+
+		//BaryCoords Interp;
 
 		// --- 2. Compute triangle bounding box ---
+		// WARNING i think this code could be problematic if supporting high resolution
 		int minX = std::max(0, (int)std::floor(std::min({ v0.x, v1.x, v2.x })));
-		int maxX = std::min(BufferWidth - 1, (SIZE_T)std::ceil(std::max({ v0.x, v1.x, v2.x })));
+		int maxX = std::min((int)BufferWidth - 1, (int)std::ceil(std::max({ v0.x, v1.x, v2.x })));
 		int minY = std::max(0, (int)std::floor(std::min({ v0.y, v1.y, v2.y })));
-		int maxY = std::min(BufferHeight - 1, (SIZE_T)std::ceil(std::max({ v0.y, v1.y, v2.y })));
+		int maxY = std::min((int)BufferHeight - 1, (int)std::ceil(std::max({ v0.y, v1.y, v2.y })));
+
+		if (minX > maxX || minY > maxY)
+			return;
 
 		float denom = (v1y_Sub_v2y) * (v0x_Sub_v2x)+(v2.x - v1.x) * (v0.y - v2.y);
 		if (denom == 0.0f) return; // Degenerate triangle
 		float invDenom = 1 / denom;
 
+		//Interp.SetInvW(InvW0, InvW1, InvW2);
+
+		// Calculate barycentric coordinates at the first pixel center
+		const float AlphaStepX = v1y_Sub_v2y * invDenom;
+		const float BetaStepX = v2y_Sub_v0y * invDenom;
+
+		const float AlphaStepY = v2x_Sub_v1x * invDenom;
+		const float BetaStepY = v0x_Sub_v2x * invDenom;
+		const float StartX = (float)minX + 0.5f;
+		const float StartY = (float)minY + 0.5f;
+
+		const float StartAlpha =
+			(v1y_Sub_v2y * (StartX - v2.x) +
+				v2x_Sub_v1x * (StartY - v2.y)) * invDenom;
+
+		const float StartBeta =
+			(v2y_Sub_v0y * (StartX - v2.x) +
+				v0x_Sub_v2x * (StartY - v2.y)) * invDenom;
+
+		// Incremental rasterization
+		float RowAlpha = StartAlpha;
+		float RowBeta = StartBeta;
+
 		for (int y = minY; y <= maxY; y++)
 		{
-			for (int x = minX; x <= maxX; x++)
+			float Alpha = RowAlpha;
+			float Beta = RowBeta;
+
+			int PixelIdx = ContIdx(minX, y, BufferWidth);
+
+			for (int x = minX; x <= maxX; x++, Alpha += AlphaStepX, Beta += BetaStepX, PixelIdx++)
 			{
 				// Compute barycentric coordinates
-				float alpha = (v1y_Sub_v2y * ((x + 0.5f) - v2.x) + (v2x_Sub_v1x) * ((y + 0.5f) - v2.y)) * invDenom;
-				float beta = (v2y_Sub_v0y * ((x + 0.5f) - v2.x) + (v0x_Sub_v2x) * ((y + 0.5f) - v2.y)) * invDenom;
-				float gamma = 1.0f - alpha - beta;
+				//float alpha = (v1y_Sub_v2y * ((x + 0.5f) - v2.x) + (v2x_Sub_v1x) * ((y + 0.5f) - v2.y)) * invDenom;
+				//float beta = (v2y_Sub_v0y * ((x + 0.5f) - v2.x) + (v0x_Sub_v2x) * ((y + 0.5f) - v2.y)) * invDenom;
+				//float gamma = 1.0f - alpha - beta;
 
-				if (alpha < 0 || beta < 0 || gamma < 0) continue;
+				const float Gamma = 1.0f - Alpha - Beta;
 
-				Interp.SetBary(alpha, beta, gamma);
+				if (Alpha < 0 || Beta < 0 || Gamma < 0)
+				{
+					continue;
+				}
+
+				//Interp.SetBary(Alpha, Beta, Gamma);
 
 				// this is correct for non ortho projection TODO make a switch for this in my main renderer and here 
-				float Depth = Interp.PerspectiveCorrectInterpolate(v0.z, v1.z, v2.z, v0.w, v1.w, v2.w);
+				//float Depth = Interp.PerspectiveCorrectInterpolate(v0.z, v1.z, v2.z);
+
+				float Depth =
+					Alpha * v0.z +
+					Beta * v1.z +
+					Gamma * v2.z;
 
 				if (Depth < 0.0f)
-					continue;
-
-				int idx = ContIdx(x, y, BufferWidth);
-
-				if (Depth < Buffer[idx])
 				{
-					Buffer[idx] = Depth;
+					continue;
+				}
+
+				if (Depth < Buffer[PixelIdx])
+				{
+					Buffer[PixelIdx] = Depth;
 				}
 			}
+
+			RowAlpha += AlphaStepY;
+			RowBeta += BetaStepY;
 		}
 	}
 
@@ -824,12 +941,29 @@ namespace TerraPGE::Renderer
 
 		void __inline RasterizeDepthTile(RasterizerTile Tile, const Vec4 v0, const Vec4 v1, const Vec4 v2, const float v1y_Sub_v2y, const float v2y_Sub_v0y, const float v0x_Sub_v2x, const float v2x_Sub_v1x, const float invDenom)
 		{
+
+			float w0 = v0.w;
+			float w1 = v1.w;
+			float w2 = v2.w;
+
+			if (w0 == 0)
+				w0 = FLOAT_LOWEST;
+			if (w1 == 0)
+				w1 = FLOAT_LOWEST;
+			if (w2 == 0)
+				w2 = FLOAT_LOWEST;
+
+			float InvW0 = 1 / w0;
+			float InvW1 = 1 / w1;
+			float InvW2 = 1 / w2;
+			BaryCoords Interp;
+
+			Interp.SetInvW(InvW0, InvW1, InvW2);
+
 			for (int y = Tile.MinY; y <= Tile.MaxY; y++)
 			{
 				for (int x = Tile.MinX; x <= Tile.MaxX; x++)
 				{
-					BaryCoords Interp;
-
 					// Compute barycentric coordinates
 					float alpha = (v1y_Sub_v2y * ((x + 0.5f) - v2.x) + (v2x_Sub_v1x) * ((y + 0.5f) - v2.y)) * invDenom;
 					float beta = (v2y_Sub_v0y * ((x + 0.5f) - v2.x) + (v0x_Sub_v2x) * ((y + 0.5f) - v2.y)) * invDenom;
@@ -840,7 +974,7 @@ namespace TerraPGE::Renderer
 					Interp.SetBary(alpha, beta, gamma);
 
 					// this is correct for non ortho projection TODO make a switch for this in my main renderer and here 
-					float Depth = Interp.PerspectiveCorrectInterpolate(v0.z, v1.z, v2.z, v0.w, v1.w, v2.w);
+					float Depth = Interp.PerspectiveCorrectInterpolate(v0.z, v1.z, v2.z);
 
 					if (Depth < 0.0f)
 						continue;
