@@ -1,7 +1,7 @@
 #pragma once
 #include "EngineCore.h"
 
-#define _NULL_MATERIAL_VALUES 1.0f, 0.0f, 0.0f
+#define _NULL_MATERIAL_VALUES 1.0f, 0.0f, 1.0f
 #define NULL_MATERIAL_COLOR Color(_NULL_MATERIAL_VALUES)
 #define NULL_MATERIAL_COLOR_VEC3 Vec3(_NULL_MATERIAL_VALUES)
 

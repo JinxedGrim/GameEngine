@@ -96,6 +96,7 @@ class Image2D
 {
 	std::vector<unsigned char> PixelData = {};
 	bool Loaded = false;
+	bool StoreNormalized = true;
 	int Width = 0;
 	int Height = 0;
 

@@ -67,7 +67,7 @@ class ExampleScene : public TerraPGE::Scene
 		Dl = DirectionalLight(SunDir, 50.0f);
 		Dl.CastsShadows = true;
 
-		this->PointLightPos = { 0, 6, -4 };
+		this->PointLightPos = { 0, 7, -4 };
 		sl = PointLight(this->PointLightPos, Vec3(0, 255, 0), 0.25f);
 		sl.CastsShadows = true;
 		sl.Render = true;
