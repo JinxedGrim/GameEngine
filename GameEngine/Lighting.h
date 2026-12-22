@@ -91,9 +91,10 @@ public:
 	}
 
 
+	// Color should be in [0-255], its stored as [0-1] internally to reduce shader calculations
 	__inline void SetColor(const Vec3& NewColor)
 	{
-		this->Color = NewColor;
+		this->Color = NewColor / 255.0f;
 	}
 
 
@@ -185,7 +186,7 @@ protected:
 		float Near,
 		float Far)
 	{
-		this->Color = LightColor;
+		this->Color = LightColor / 255.0f;
 
 		this->AmbientCoeff = AmbientCoeff;
 		this->DiffuseCoeff = DiffuseCoeff;
@@ -407,38 +408,33 @@ public:
 		float* ShadowDepth,
 		float* ShadowMapDepth) override
 	{
-		this->EnsureVpMats();
-
 		Vec4 LightClip = Vec4(WorldPos, 1.0f) * this->VpMatrices[0];
-
-		if (!std::isfinite(LightClip.w) || LightClip.w <= 0.000001f)
+		const float ClipW = LightClip.w;
+		
+		if (ClipW <= 0.000001f || !std::isfinite(ClipW))
 			return false;
 
-		float InvW = 1.0f / LightClip.w;
-
-		Vec3 ShadowUV;
-
-		ShadowUV.x = LightClip.x * InvW;
-		ShadowUV.y = LightClip.y * InvW;
-		ShadowUV.z = LightClip.z * InvW;
-
-		ShadowUV.x = ShadowUV.x * 0.5f + 0.5f;
-		ShadowUV.y = ShadowUV.y * 0.5f + 0.5f;
-
-		if (ShadowUV.x < 0.0f || ShadowUV.x >= 1.0f ||
-			ShadowUV.y < 0.0f || ShadowUV.y >= 1.0f ||
-			ShadowUV.z < 0.0f || ShadowUV.z > 1.0f)
+		if (LightClip.x < -ClipW || LightClip.x >= ClipW ||
+			LightClip.y < -ClipW || LightClip.y >= ClipW ||
+			LightClip.z < 0.0f || LightClip.z > ClipW)
 			return false;
 
-		int ShadowX = (int)(ShadowUV.x * W);
-		int ShadowY = (int)(ShadowUV.y * H);
+		float InvW = 1.0f / ClipW;
 
+		const float U = LightClip.x * InvW * 0.5f + 0.5f;
+		const float V = LightClip.y * InvW * 0.5f + 0.5f;
+
+		int ShadowX = (int)(U * W);
+		int ShadowY = (int)(V * H);
 		int MapIdx = ContIdx(ShadowX, ShadowY, W);
 
-		*ShadowMapDepth = ShadowMap[MapIdx] + this->ShadowMapBias;
-		*ShadowDepth = ShadowUV.z;
+		const float MapDepth = ShadowMap[MapIdx] + this->ShadowMapBias;
+		const float Depth = LightClip.z * InvW;
 
-		return *ShadowDepth > *ShadowMapDepth;
+		*ShadowMapDepth = ShadowMap[MapIdx] + this->ShadowMapBias;
+		*ShadowDepth = Depth;
+
+		return Depth > MapDepth;
 	}
 
 
@@ -499,10 +495,13 @@ public:
 		: LightObject(Pos, LightColor, 0.05f, 1.0f, 0.5f)
 	{
 		this->Radius = Radius;
-		this->LightMesh = PrimitiveMeshes::Sphere(0.5f, 20, 20);
+		this->LightMesh = PrimitiveMeshes::Sphere(Radius, 20, 20);
 		this->Type = LightTypes::PointLight;
 
-		this->SetAttenuation(1.0f, 0.0f, 0.0f);
+		this->SetAttenuation(0.5f, 0.1f, 0.1f);
+		this->SetAmbientCoeff(0.02f);
+		this->SetDiffuseCoeff(1.0f);
+		this->SetSpecularCoeff(0.1f);
 	}
 
 

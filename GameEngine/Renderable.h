@@ -10,7 +10,7 @@ namespace TerraPGE
 		Renderable() = delete;
 
 
-		Renderable(Mesh* mesh, Camera* Cam, const Vec3& Scalar, const Vec3& EulerRotatiom, const Vec3& Pos, const std::function<void(ShaderArgs*)> Shader, const ShaderTypes SHADER_TYPE = ShaderTypes::SHADER_FRAGMENT) : GameObject(Scalar, EulerRotatiom, Pos)
+		Renderable(Mesh* mesh, const Vec3& Scalar, const Vec3& EulerRotatiom, const Vec3& Pos, const std::function<void(ShaderArgs*)> Shader, const ShaderTypes SHADER_TYPE = ShaderTypes::SHADER_FRAGMENT) : GameObject(Scalar, EulerRotatiom, Pos)
 		{
 			this->mesh = mesh;
 			this->Shader = Shader;
@@ -19,7 +19,8 @@ namespace TerraPGE
 
 
 
-
+		bool CastsShadows = true;
+		bool ReceivesShadows = true;
 		Mesh* mesh = nullptr;
 		std::function<void(ShaderArgs*)> Shader = EngineShaders::DefaultShader;
 		ShaderTypes SHADER_TYPE = ShaderTypes::SHADER_FRAGMENT;

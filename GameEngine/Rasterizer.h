@@ -40,15 +40,6 @@ namespace TerraPGE::Renderer
 	}
 
 
-	struct FragmentInfo
-	{
-		Vec3 BaryCoords;
-		Vec4 InterpolatedPos;
-		Vec4 NdcPos;
-		float Depth;
-	};
-
-
 	struct BaryCoords
 	{
 		float Alpha;
@@ -116,7 +107,6 @@ namespace TerraPGE::Renderer
 	{
 		__inline bool ShouldCulltriangle(const Vec3& WorldSpacePos, Vec3 FaceNormal, const Vec3& CamPos)
 		{
-			//if ((TriNormal.Dot(WorldSpaceTri.Points[0] - Cam->Pos) < 0.0f) || !TerraPGE::DoCull || !MeshToRender->BackfaceCulling) // backface culling
 			float facing = FaceNormal.Dot(WorldSpacePos - CamPos);
 			return facing >= 0.0f;
 		}
@@ -448,18 +438,16 @@ namespace TerraPGE::Renderer
 	std::vector<Triangle> VertexShader(TransformedVertexBuffer& VertexData, Camera* Cam, Renderable* Object)
 	{
 		std::vector<Triangle> ClipSpaceTris = {};
-		ClipSpaceTris.reserve(Object->mesh->Triangles.size());
+		ClipSpaceTris.reserve(Object->mesh->Triangles.size() * 2);
 
-		// TODO somewhere before this get vert buffer
 		// 3D Space / World Space
 		RasterUtils::TransformToWorld(VertexData, Object->Transform.GetWorldMatrix());
 
 		// TODO add normalization to function
 		VertexData.TransformNormals(Object->Transform.GetNormalMatrix());
 
-		for (Triangle& Tri : Object->mesh->Triangles)
+		for (const Triangle& Tri : Object->mesh->Triangles)
 		{
-			//TODO Fix this whole damn thing calc normals at mesh gen or at vertex shade time fuck the rest
 			Vec3 FaceNormal = Tri.GetTriangleFaceNormal(VertexData);
 
 			if (!RasterUtils::ShouldCulltriangle(Tri.GetTriangleCenter(VertexData), FaceNormal, Cam->GetWorldPosition()) || !DoCull) // backface culling
@@ -512,38 +500,18 @@ namespace TerraPGE::Renderer
 	template<typename T>
 	void __fastcall BaryCentricRasterizer(float* FrameBuffer, float* DepthBuffer, const int ScreenWidth, const int ScreenHeight, float* ShadowMap, const int ShadowMapWidth, const int ShadowMapHeight, T&& Shader, ShaderArgs* Input)
 	{
-		//ShaderArgs* BaseArgs = ShaderArgs(BaseArgs1);
-
-		// Allocating now reduces copying
-		//BaseArgs->PrepareFragmentShader();
-
 		const Triangle* ScreenSpaceTri = Input->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
-		//Matrix Vp = BaseArgs->FindShaderResourceValue<Matrix>(TPGE_SHDR_CAMERA_VIEW_MATRIX) * BaseArgs->FindShaderResourceValue<Matrix>(TPGE_SHDR_CAMERA_PROJ_MATRIX);
 		LightObject** Lights = *Input->GetUniformAsPtr<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_);
 		const ShaderTypes ShaderType = *Input->GetUniformAsPtr<ShaderTypes>(TPGE_SHDR_TYPE_);
 		size_t LightCount = *Input->GetUniformAsPtr<size_t>(TPGE_SHDR_LIGHT_COUNT_);
 		bool HasLight = LightCount > 0;
 
-		Input->BindOwnedVarying(TPGE_SHDR_FRAG_COLOR_, new Color(255, 0, 255));
-		Input->BindOwnedVarying(TPGE_SHDR_FRAG_BARY_COORDS_, new Vec3());
-		Input->BindOwnedVarying(TPGE_SHDR_TEX_UVW_, new TextureCoords());
-		Input->BindOwnedVarying(TPGE_SHDR_FRAG_POS_, new Vec3());
-		Input->BindOwnedVarying(TPGE_SHDR_FRAG_NORMAL_, new Vec3());
-		Input->BindOwnedVarying(TPGE_SHDR_PIXEL_COORDS_, new Vec2);
-		Input->BindOwnedVarying(TPGE_SHDR_IS_IN_SHADOW_, new bool);
+		Input->BindOwnedVarying(TPGE_SHDR_FRAG_ARGS_, new FragmentArgs());
 
+		FragmentArgs* FragArgs = Input->GetVaryingAsPtr<FragmentArgs>(TPGE_SHDR_FRAG_ARGS_);
 
-		Color* FragmentColor = Input->GetVaryingAsPtr<Color>(TPGE_SHDR_FRAG_COLOR_);
-		Vec3* FragBaryCoords = Input->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_BARY_COORDS_);
-		TextureCoords* UVW = Input->GetVaryingAsPtr<TextureCoords>(TPGE_SHDR_TEX_UVW_);
-		Vec3* FragPos = Input->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_POS_);
-		Vec3* FragNormal = Input->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_NORMAL_);
-		Vec2* PixelCoords = Input->GetVaryingAsPtr<Vec2>(TPGE_SHDR_PIXEL_COORDS_);
-		bool* IsInShdow = Input->GetVaryingAsPtr(TPGE_SHDR_IS_IN_SHADOW_);
 		const Material* RenderMaterial = Input->GetUniformAsPtr(TPGE_SHDR_MATERIAL_);
-
 		const TransformedVertexBuffer* InputVertexData = Input->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
-
 		bool MidPixel = false;
 
 		BaryCoords Interp;
@@ -557,6 +525,7 @@ namespace TerraPGE::Renderer
 		Vec3 uvw0 = ScreenSpaceTri->GetTextureCoords(InputVertexData, 0).AsVec3();
 		Vec3 uvw1 = ScreenSpaceTri->GetTextureCoords(InputVertexData, 1).AsVec3();
 		Vec3 uvw2 = ScreenSpaceTri->GetTextureCoords(InputVertexData, 2).AsVec3();
+
 		Vec3 FaceNormal = ScreenSpaceTri->GetTriangleFaceNormal(InputVertexData);
 
 		Vec3 n0 = ScreenSpaceTri->GetNormals(InputVertexData, 0), n1 = ScreenSpaceTri->GetNormals(InputVertexData, 1), n2 = ScreenSpaceTri->GetNormals(InputVertexData, 2);
@@ -564,6 +533,9 @@ namespace TerraPGE::Renderer
 		Vec4 world0 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 0);
 		Vec4 world1 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 1);
 		Vec4 world2 = ScreenSpaceTri->GetWorldPoint(InputVertexData, 2);
+
+		InputVertexData->GetVertex(ScreenSpaceTri->V1);
+
 		float w0 = v0.w;
 		float w1 = v1.w;
 		float w2 = v2.w;
@@ -629,19 +601,7 @@ namespace TerraPGE::Renderer
 
 			for (int x = minX; x <= maxX; x++, alpha += AlphaStepX, beta += BetaStepX, PixelIdx++)
 			{
-				MidPixel = (x * 2 == ScreenWidth && y * 2 == ScreenHeight);
-				// Compute barycentric coordinates
-				//float alpha = (v1y_Sub_v2y * ((x + 0.5f) - v2.x) + (v2x_Sub_v1x) * ((y + 0.5f) - v2.y)) * invArea;
-				//float beta = (v2y_Sub_v0y * ((x + 0.5f) - v2.x) + (v0x_Sub_v2x) * ((y + 0.5f) - v2.y)) * invArea;
 				float gamma = 1.0f - alpha - beta;
-
-				//				if (triArea < 0.0f)
-				//				{
-				//					triArea = -triArea;
-				//					alpha = -alpha;
-				//					beta = -beta;
-				//					gamma = -gamma;
-				//				}
 
 				if (alpha < 0 || beta < 0 || gamma < 0)
 					continue;
@@ -652,8 +612,6 @@ namespace TerraPGE::Renderer
 					continue;
 				}
 
-				Interp.SetBary(alpha, beta, gamma);
-
 				float Depth =
 					alpha * v0.z +
 					beta * v1.z +
@@ -663,6 +621,8 @@ namespace TerraPGE::Renderer
 
 				if (Depth < DepthBuffer[PixelIdx] || SkipDepthTesting)
 				{
+					Interp.SetBary(alpha, beta, gamma);
+
 					DepthBuffer[PixelIdx] = Depth;
 
 					if (DebugDepthBuffer)
@@ -672,40 +632,38 @@ namespace TerraPGE::Renderer
 							TestDepth = Depth;
 						}
 
-						Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragmentColor->R, FragmentColor->G, FragmentColor->B);
+						Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragArgs->FragColor.R, FragArgs->FragColor.G, FragArgs->FragColor.B);
 						continue;
 					}
 
 					float ShadowMapDepth = 0.0f;
 					float ShadowDepth = 0.0f;
 
-					Vec3 InterpolatedWorldPos;
-					InterpolatedWorldPos.x = Interp.PerspectiveCorrectInterpolate(world0.x, world1.x, world2.x);
-					InterpolatedWorldPos.y = Interp.PerspectiveCorrectInterpolate(world0.y, world1.y, world2.y);
-					InterpolatedWorldPos.z = Interp.PerspectiveCorrectInterpolate(world0.z, world1.z, world2.z);
+					FragArgs->FragPos.x = Interp.PerspectiveCorrectInterpolate(world0.x, world1.x, world2.x);
+					FragArgs->FragPos.y = Interp.PerspectiveCorrectInterpolate(world0.y, world1.y, world2.y);
+					FragArgs->FragPos.z = Interp.PerspectiveCorrectInterpolate(world0.z, world1.z, world2.z);
 
-					Vec3 InterpolatedNormal;
-					InterpolatedNormal.x = Interp.PerspectiveCorrectInterpolate(n0.x, n1.x, n2.x);
-					InterpolatedNormal.y = Interp.PerspectiveCorrectInterpolate(n0.y, n1.y, n2.y);
-					InterpolatedNormal.z = Interp.PerspectiveCorrectInterpolate(n0.z, n1.z, n2.z);
+					FragArgs->FragNormal.x = Interp.PerspectiveCorrectInterpolate(n0.x, n1.x, n2.x);
+					FragArgs->FragNormal.y = Interp.PerspectiveCorrectInterpolate(n0.y, n1.y, n2.y);
+					FragArgs->FragNormal.z = Interp.PerspectiveCorrectInterpolate(n0.z, n1.z, n2.z);
 
+					FragArgs->UVW.w = Interp.PerspectiveCorrectInterpolate(uvw0.z, uvw1.z, uvw2.z);
+					FragArgs->UVW.u = Interp.PerspectiveCorrectInterpolate(uvw0.x, uvw1.x, uvw2.x) / FragArgs->UVW.w;
+					FragArgs->UVW.v = Interp.PerspectiveCorrectInterpolate(uvw0.y, uvw1.y, uvw2.y) / FragArgs->UVW.w;
+
+					FragArgs->BaryCoords = Vec3(alpha, beta, gamma);;
+					FragArgs->PixelCoords = Vec2((float)x, (float)y);
 
 					if (false)
 					{
-						Vec3 Color = RasterUtils::MapInterpedVec3ToColor(world0, world1, world2, InterpolatedWorldPos);
+						Vec3 Color = RasterUtils::MapInterpedVec3ToColor(world0, world1, world2, FragArgs->FragPos);
 						Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, Color.x, Color.y, Color.z);
 						continue;
 					}
 
 					if (Renderer::DoShadows && HasLight)
 					{
-						bool isInShadow = Lights[0]->SampleShadowMap(ShadowMap, ShadowMapWidth, ShadowMapHeight, InterpolatedWorldPos, &ShadowDepth, &ShadowMapDepth);
-
-						if (MidPixel && (DebugShadows || DebugShadowValue || DebugShadows))
-						{
-							TestDepth = ShadowDepth;
-							TestDepthMapped = ShadowMapDepth;
-						}
+						bool isInShadow = Lights[0]->SampleShadowMap(ShadowMap, ShadowMapWidth, ShadowMapHeight, FragArgs->FragPos, &ShadowDepth, &ShadowMapDepth);
 
 						if (DebugShadowValue)
 						{
@@ -721,7 +679,7 @@ namespace TerraPGE::Renderer
 						}
 						if (isInShadow)
 						{
-							*IsInShdow = true;
+							FragArgs->IsInShadow = true;
 
 							if (DebugShadows)
 							{
@@ -731,74 +689,43 @@ namespace TerraPGE::Renderer
 						}
 						else
 						{
-							*IsInShdow = false;
+							FragArgs->IsInShadow = false;
 						}
 					}
 
-					if (WireFrame)
-					{
-						Vec3 BaryCoords = Vec3(alpha, beta, gamma);
-						*FragBaryCoords = BaryCoords;
-						TerraPGE::EngineShaders::DebugShaders::Shader_WireFrame(Input);
-						Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragmentColor->R, FragmentColor->G, FragmentColor->B);
-						continue;
-					}
 
 					if ((ShaderTypes)ShaderType != ShaderTypes::SHADER_FRAGMENT || ScreenSpaceTri->OverrideTextureColor || !Renderer::DoLighting)
 					{
 						// Debug dispatching
 						if (ScreenSpaceTri->OverrideTextureColor)
 						{
-							*FragmentColor = Color(ScreenSpaceTri->Color.x, ScreenSpaceTri->Color.y, ScreenSpaceTri->Color.z);
+							FragArgs->FragColor = Color(ScreenSpaceTri->Color.x, ScreenSpaceTri->Color.y, ScreenSpaceTri->Color.z);
 						}
 						else if (RenderMaterial->DiffuseMap != nullptr)
 						{
-							Vec3 uvw;
-							uvw.x = Interp.PerspectiveCorrectInterpolate(uvw0.x, uvw1.x, uvw2.x);
-							uvw.y = Interp.PerspectiveCorrectInterpolate(uvw0.y, uvw1.y, uvw2.y);
-							uvw.z = Interp.PerspectiveCorrectInterpolate(uvw0.z, uvw1.z, uvw2.z);
-
-							*UVW = { uvw.x / uvw.z, uvw.y / uvw.z, uvw.z };
 							EngineShaders::Shader_Sample_Texture(Input);
-							Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragmentColor->R, FragmentColor->G, FragmentColor->B);
+							Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragArgs->FragColor.R, FragArgs->FragColor.G, FragArgs->FragColor.B);
 							continue;
 						}
 						else
 						{
-							*FragmentColor = Color(RenderMaterial->AmbientColor.x, RenderMaterial->AmbientColor.y, RenderMaterial->AmbientColor.z);
+							FragArgs->FragColor = Color(RenderMaterial->AmbientColor.x, RenderMaterial->AmbientColor.y, RenderMaterial->AmbientColor.z);
 						}
 					}
 					else
 					{
-						// Fragment Shader dispatch
-						float w = uvw0.z;
-						Vec3 uvw;
-						uvw.x = Interp.PerspectiveCorrectInterpolate(uvw0.x, uvw1.x, uvw2.x);
-						uvw.y = Interp.PerspectiveCorrectInterpolate(uvw0.y, uvw1.y, uvw2.y);
-						uvw.z = Interp.PerspectiveCorrectInterpolate(uvw0.z, uvw1.z, uvw2.z);
-
-						// Set up some shader args and call fragment shader
-						Vec3 BaryCoords = Vec3(alpha, beta, gamma);
-						*FragPos = InterpolatedWorldPos;
-						*FragNormal = InterpolatedNormal;
-						*UVW = { uvw.x / uvw.z, uvw.y / uvw.z, uvw.z };
-						*FragBaryCoords = BaryCoords;
-						*PixelCoords = Vec2((float)x, (float)y);
 						Shader(Input);
 					}
 
 					// Set pixel in pixel buffer
 					if (!UseHDR)
 					{
-						FragmentColor->R = std::clamp<float>(FragmentColor->R, 0.0f, 1.0f);
-						FragmentColor->G = std::clamp<float>(FragmentColor->G, 0.0f, 1.0f);
-						FragmentColor->B = std::clamp<float>(FragmentColor->B, 0.0f, 1.0f);
+						FragArgs->FragColor.R = std::clamp<float>(FragArgs->FragColor.R, 0.0f, 1.0f);
+						FragArgs->FragColor.G = std::clamp<float>(FragArgs->FragColor.G, 0.0f, 1.0f);
+						FragArgs->FragColor.B = std::clamp<float>(FragArgs->FragColor.B, 0.0f, 1.0f);
 					}
 
-					Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragmentColor->R, FragmentColor->G, FragmentColor->B);
-
-					//COLORREF PixelClr = RGB(PixelRoundFloor(FragmentColor->R), PixelRoundFloor(FragmentColor->G), PixelRoundFloor(FragmentColor->B));
-					//Gdi->QuickSetPixel(x, y, PixelClr);
+					Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragArgs->FragColor.R, FragArgs->FragColor.G, FragArgs->FragColor.B);
 				}
 
 			}
@@ -824,29 +751,16 @@ namespace TerraPGE::Renderer
 		const float v0x_Sub_v2x = v0.x - v2.x;
 		const float v2x_Sub_v1x = v2.x - v1.x;
 
-		float w0 = v0.w;
-		float w1 = v1.w;
-		float w2 = v2.w;
-
-		if (w0 == 0)
-			w0 = FLOAT_LOWEST;
-		if (w1 == 0)
-			w1 = FLOAT_LOWEST;
-		if (w2 == 0)
-			w2 = FLOAT_LOWEST;
-
-		const float InvW0 = 1 / w0;
-		const float InvW1 = 1 / w1;
-		const float InvW2 = 1 / w2;
-
-		//BaryCoords Interp;
-
 		// --- 2. Compute triangle bounding box ---
 		// WARNING i think this code could be problematic if supporting high resolution
-		int minX = std::max(0, (int)std::floor(std::min({ v0.x, v1.x, v2.x })));
-		int maxX = std::min((int)BufferWidth - 1, (int)std::ceil(std::max({ v0.x, v1.x, v2.x })));
-		int minY = std::max(0, (int)std::floor(std::min({ v0.y, v1.y, v2.y })));
-		int maxY = std::min((int)BufferHeight - 1, (int)std::ceil(std::max({ v0.y, v1.y, v2.y })));
+		const float MinScreenX = std::min(v0.x, std::min(v1.x, v2.x));
+		const float MaxScreenX = std::max(v0.x, std::max(v1.x, v2.x));
+		const int minX = std::max(0, (int)std::ceil(MinScreenX - 0.5f));
+		const int maxX = std::min((int)BufferWidth - 1, (int)std::floor(MaxScreenX - 0.5f));
+		const float MinScreenY = std::min(v0.y, std::min(v1.y, v2.y));
+		const float MaxScreenY = std::max(v0.y, std::max(v1.y, v2.y));
+		const int minY = std::max(0, (int)std::ceil(MinScreenY - 0.5f));
+		const int maxY = std::min((int)BufferHeight - 1, (int)std::floor(MaxScreenY - 0.5f));
 
 		if (minX > maxX || minY > maxY)
 			return;
@@ -874,18 +788,34 @@ namespace TerraPGE::Renderer
 			(v2y_Sub_v0y * (StartX - v2.x) +
 				v0x_Sub_v2x * (StartY - v2.y)) * invDenom;
 
+		const float DepthStepX =
+			AlphaStepX * v0.z +
+			BetaStepX * v1.z +
+			(-AlphaStepX - BetaStepX) * v2.z;
+
+		const float DepthStepY =
+			AlphaStepY * v0.z +
+			BetaStepY * v1.z +
+			(-AlphaStepY - BetaStepY) * v2.z;
+
 		// Incremental rasterization
 		float RowAlpha = StartAlpha;
 		float RowBeta = StartBeta;
+
+		float RowDepth =
+			StartAlpha * v0.z +
+			StartBeta * v1.z +
+			(1.0f - StartAlpha - StartBeta) * v2.z;
 
 		for (int y = minY; y <= maxY; y++)
 		{
 			float Alpha = RowAlpha;
 			float Beta = RowBeta;
+			float Depth = RowDepth;
 
 			int PixelIdx = ContIdx(minX, y, BufferWidth);
 
-			for (int x = minX; x <= maxX; x++, Alpha += AlphaStepX, Beta += BetaStepX, PixelIdx++)
+			for (int x = minX; x <= maxX; x++, Alpha += AlphaStepX, Beta += BetaStepX, PixelIdx++, Depth += DepthStepX)
 			{
 				// Compute barycentric coordinates
 				//float alpha = (v1y_Sub_v2y * ((x + 0.5f) - v2.x) + (v2x_Sub_v1x) * ((y + 0.5f) - v2.y)) * invDenom;
@@ -904,11 +834,6 @@ namespace TerraPGE::Renderer
 				// this is correct for non ortho projection TODO make a switch for this in my main renderer and here 
 				//float Depth = Interp.PerspectiveCorrectInterpolate(v0.z, v1.z, v2.z);
 
-				float Depth =
-					Alpha * v0.z +
-					Beta * v1.z +
-					Gamma * v2.z;
-
 				if (Depth < 0.0f)
 				{
 					continue;
@@ -922,6 +847,7 @@ namespace TerraPGE::Renderer
 
 			RowAlpha += AlphaStepY;
 			RowBeta += BetaStepY;
+			RowDepth += DepthStepY;
 		}
 	}
 

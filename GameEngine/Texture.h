@@ -251,7 +251,7 @@ class Image2D
 		int g = static_cast<int>(this->PixelData[index + 1]);
 		int r = static_cast<int>(this->PixelData[index + 2]);
 
-		return Color(r, g, b);
+		return Color(r, g, b, 255).Normalized();
 	}
 
 
@@ -424,7 +424,7 @@ class Texture
 		x = std::clamp<int>(x, 0, (Width - 1));
 		y = std::clamp<int>(y, 0, (Height - 1));
 
-		return this->Image->GetColorAtPixel(x, y).Normalized();
+		return this->Image->GetColorAtPixel(x, y);
 	}
 
 

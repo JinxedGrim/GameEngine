@@ -1,13 +1,13 @@
 #pragma once
 #include "EngineCore.h"
 
-#define _NULL_MATERIAL_VALUES 255.0f, 0.0f, 255.0f
+#define _NULL_MATERIAL_VALUES 1.0f, 0.0f, 0.0f
 #define NULL_MATERIAL_COLOR Color(_NULL_MATERIAL_VALUES)
 #define NULL_MATERIAL_COLOR_VEC3 Vec3(_NULL_MATERIAL_VALUES)
 
-#define SoftUnlitMatAmbient Vec3(0.15f * 255.0f, 0.15f * 255.0f, 0.15f * 255.0f)
-#define SoftUnlitMatDiffuse Vec3(0.25f * 255.0f, 0.25f * 255.0f, 0.25f * 255.0f)
-#define SoftUnlitMatSpecular Vec3(0.1f * 255.0f, 0.1f * 255.0f, 0.1f * 255.0f)
+#define SoftUnlitMatAmbient Vec3(0.15f, 0.15f, 0.15f)
+#define SoftUnlitMatDiffuse Vec3(0.25f, 0.25f, 0.25f)
+#define SoftUnlitMatSpecular Vec3(0.1f, 0.1f, 0.1f)
 
 class Material
 {
@@ -118,17 +118,17 @@ public:
 						if (propKeyword == "Ka")
 						{
 							ssProp >> Mat->AmbientColor.x >> Mat->AmbientColor.y >> Mat->AmbientColor.z;
-							Mat->AmbientColor *= 255.0f;
+							Mat->AmbientColor;
 						}
 						else if (propKeyword == "Kd")
 						{
 							ssProp >> Mat->DiffuseColor.x >> Mat->DiffuseColor.y >> Mat->DiffuseColor.z;
-							Mat->DiffuseColor *= 255.0f;
+							Mat->DiffuseColor;
 						}
 						else if (propKeyword == "Ks")
 						{
 							ssProp >> Mat->SpecularColor.x >> Mat->SpecularColor.y >> Mat->SpecularColor.z;
-							Mat->SpecularColor *= 255.0f;
+							Mat->SpecularColor;
 						}
 						else if (propKeyword == "Ns")
 						{

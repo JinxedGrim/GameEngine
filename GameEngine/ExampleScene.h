@@ -51,7 +51,7 @@ class ExampleScene : public TerraPGE::Scene
 
 	TerraPGE::Renderable* SpawnCubeAt(Vec3 Position)
 	{
-		return DEBUG_NEW TerraPGE::Renderable(CubeMesh2, this->MainCamera, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Position, TerraPGE::EngineShaders::DefaultShader);
+		return DEBUG_NEW TerraPGE::Renderable(CubeMesh2, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Position, TerraPGE::EngineShaders::DefaultShader);
 	}
 
 
@@ -68,7 +68,7 @@ class ExampleScene : public TerraPGE::Scene
 		Dl.CastsShadows = true;
 
 		this->PointLightPos = { 0, 6, -4 };
-		sl = PointLight(this->PointLightPos, Vec3(255.0f, 255.0f, 255.0f), 0.25f);
+		sl = PointLight(this->PointLightPos, Vec3(0, 255, 0), 0.25f);
 		sl.CastsShadows = true;
 		sl.Render = true;
 
@@ -91,10 +91,10 @@ class ExampleScene : public TerraPGE::Scene
 
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
-		CubeRender = DEBUG_NEW TerraPGE::Renderable(CubeMsh, this->MainCamera, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 5.f, -4.0f), TerraPGE::EngineShaders::DefaultShader);
+		CubeRender = DEBUG_NEW TerraPGE::Renderable(CubeMsh, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 5.f, -4.0f), TerraPGE::EngineShaders::DefaultShader);
 		CubeRender->collider.PhysicsEnabled = false;
-		Ak47Render = DEBUG_NEW TerraPGE::Renderable(CubeMesh2, this->MainCamera, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 6.f, 4.0f), TerraPGE::EngineShaders::DefaultShader);
-		PlaneRender = DEBUG_NEW TerraPGE::Renderable(Plane, this->MainCamera, Vec3(2.0f, 1.0f, 2.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, 0.0f), TerraPGE::EngineShaders::DefaultShader);
+		Ak47Render = DEBUG_NEW TerraPGE::Renderable(CubeMesh2, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 6.f, 4.0f), TerraPGE::EngineShaders::DefaultShader);
+		PlaneRender = DEBUG_NEW TerraPGE::Renderable(Plane, Vec3(2.0f, 1.0f, 2.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, 0.0f), TerraPGE::EngineShaders::DefaultShader);
 		//TerraPGE::EngineShaders::Shader_Frag_Phong         Shader_Texture_Only
 		AABBColliderParams params = Collider::CalculateAABB(Ak47Render->mesh);
 		Ak47Render->AddAABBCollider(params, 1.0f, 0.2f, DEFAULT_LAYER, COLLISION_MASK_EVERYTHING, InitialVelocity);
@@ -107,13 +107,15 @@ class ExampleScene : public TerraPGE::Scene
 		PlaneRender->collider.body.KineticFriction = ICE_KINETIC_FRICTION;
 		PlaneRender->collider.PhysicsEnabled = false;
 
-		this->SlRender = DEBUG_NEW TerraPGE::Renderable(&(sl.LightMesh), (this->MainCamera), Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), sl.Transform.GetLocalPosition(), TerraPGE::EngineShaders::Shader_Frag_Phong_Shadows, ShaderTypes::SHADER_FRAGMENT);
+		this->SlRender = DEBUG_NEW TerraPGE::Renderable(&(sl.LightMesh), Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), sl.Transform.GetLocalPosition(), TerraPGE::EngineShaders::Shader_Frag_Phong_Shadows, ShaderTypes::SHADER_FRAGMENT);
 		SettingsTh = std::thread(ExampleScene::Settings, this);
 
 		this->SkyboxToRender = nullptr;
 
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
+
+		sl.Render = true;
 
 		//for (int x = 0; x < 20; x++) 
 		//{
@@ -529,7 +531,7 @@ class ExampleScene : public TerraPGE::Scene
 		//	this->AddToRenderQueue(Block);
 		//}
 		//this->sl.LightMesh = this->SlRender->mesh;
-		this->AddLight(&Dl);
+		this->AddLight(&sl);
 
 		HoveredRend = GetHoveredObj(this->GetObjects());
 	}
@@ -582,6 +584,8 @@ class ExampleScene : public TerraPGE::Scene
 			static const std::string SmTimeLStr = "    Longest Shadow Raster: ";
 			static const std::string MrTimeStr = "    Mesh Rendering: ";
 			static const std::string MrTimeLStr = "    Longest Mesh Raster: ";
+			static const std::string VsTimeLStr = "    Longest Vertex Shader: ";
+
 			static const std::string PrTimeStr = "    PresentationTime: ";
 			static const std::string CpuStr = "    CPU: ";
 			static const std::wstring GpuStr = L"    GPU: ";
@@ -644,6 +648,7 @@ class ExampleScene : public TerraPGE::Scene
 					SmTimeLStr << TerraPGE::Renderer::ShadowLongestRasterization << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<
 					MrTimeStr << TerraPGE::Renderer::RenderMeshTime << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<
 					MrTimeLStr << TerraPGE::Renderer::MeshLongestRasterization << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<
+					VsTimeLStr << TerraPGE::Renderer::LongestVertexShader << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN <<
 
 					PrTimeStr << TerraPGE::Renderer::PresentTime << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN << TerraPGE::Renderer::TPGE_TEXT_NEW_LINE_TOKEN  <<
 

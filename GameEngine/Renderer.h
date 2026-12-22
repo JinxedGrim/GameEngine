@@ -49,6 +49,7 @@ namespace TerraPGE::Renderer
 	static float DepthLongestRasterization = 0.0f;
 	static float ShadowLongestRasterization = 0.0f;
 	static float MeshLongestRasterization = 0.0f;
+	static float LongestVertexShader = 0.0f;
 	static float RenderMeshTime = 0.0f;
 	static float EnvironmentRendertime = 0.0f;
 	static float PresentTime = 0.0f;
@@ -318,7 +319,7 @@ namespace TerraPGE::Renderer
 					Core::LogInfo("[RENDERER]", msg.str());
 
 					delete[] Renderer::DepthBuffer;
-					delete[] Renderer::FrameBuffer;
+					delete[] Renderer::FrameBuffer;	static float MeshLongestRasterization = 0.0f;
 
 					// Create depth buffer
 					Renderer::DepthBuffer = DEBUG_NEW float[(SIZE_T)(Renderer::sx * Renderer::sy)];
@@ -775,7 +776,14 @@ namespace TerraPGE::Renderer
 
 			// TODO  add sub mesh somewhere here
 			BaseArgs.BindUniform<Material>(TPGE_SHDR_MATERIAL_, Object->mesh->SubMeshes[0].material);
+
+			Timer.Start();
 			std::vector<Triangle> ClipSpaceTris = VertexShader(VertexData, Cam, Object);
+
+			float VertexShaderTime = Timer.Stop();
+
+			if (VertexShaderTime > LongestVertexShader)
+				LongestVertexShader = VertexShaderTime;
 
 			std::vector<Triangle> Clipped = Renderer::ClipAllTriangles(ClipSpaceTris, VertexData);
 			RasterUtils::ProjectToScreenSpace(VertexData, sx, sy);
@@ -811,14 +819,21 @@ namespace TerraPGE::Renderer
 
 		void RenderMeshes(Camera* Cam, Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount /*T&& Shader, const ShaderTypes SHADER_TYPE = ShaderTypes::SHADER_FRAGMENT*/)
 		{
-			// TODO MultiThread??
-			// TODO Allow vertex shaders (:
-			// Project and translate object 
 			RenderingUtils::PrepareLights(SceneLights, LightCount);
 
 			for (int i = 0; i < ObjectCount; i++)
 			{
 				RenderMesh(Cam, SceneObjects[i], SceneLights, LightCount);
+			}
+
+			for(int i = 0; i < LightCount; i++)
+			{
+				LightObject* Light = SceneLights[i];
+
+				if (Light->Render)
+				{
+					Renderable lightRenderable = Renderable(&Light->LightMesh, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Light->Transform.GetWorldPosition(), EngineShaders::DefaultShader);
+				}
 			}
 		}
 
@@ -1815,6 +1830,8 @@ namespace TerraPGE::Renderer
 		DepthLongestRasterization = 0.0f;
 		ShadowLongestRasterization = 0.0f;
 		MeshLongestRasterization = 0.0f;
+		LongestVertexShader = 0.0f;
+
 
 		Timer.Start();
 		Renderer::ScalarRendering::RenderSkybox(Renderer::FrameBuffer, Renderer::sx, Renderer::sy, Cam, Skybox);
@@ -1839,71 +1856,3 @@ namespace TerraPGE::Renderer
 		Renderer::PresentTime = t;
 	}
 }
-
-
-//class RenderingBackend
-//{
-
-//};
-
-//class CPUBackend: RenderingBackend
-//{
-
-//};
-
-
-//class Renderer
-//{
-//	Renderer(RenderingBackend* backend)
-//	{
-
-//	}
-
-//	public:
-
-//	Renderer* Create(RenderingBackend* Backend)
-//	{
-
-//	}
-
-//	void RenderScene(Camera* Cam, TerraPGE::Renderable** SceneObjects, LightObject** SceneLights, size_t ObjectCount, size_t LightCount, EnvironmentRenderable* Skybox = nullptr)
-//	{
-
-//	}
-//};
-
-
-
-
-
-// TODO salvage this code for a debug routine?
-//if (false)
-//{
-	//if (Object->mesh->MeshName != "Ray")
-	//{
-		//EngineGdi->DrawFilledTriangle(PixelRound(ToDraw.Points[0].x), PixelRound(ToDraw.Points[0].y), PixelRound(ToDraw.Points[1].x), PixelRound(ToDraw.Points[1].y), PixelRound(ToDraw.Points[2].x), PixelRound(ToDraw.Points[2].y), BrushPP(RGB(ToDraw.Col.x, ToDraw.Col.y, ToDraw.Col.z)), PenPP(PS_SOLID, 1, RGB(1, 1, 1)));
-		//if (ShowNormals)
-		//{
-		//	Ray NormalRay = Ray(ToDraw.NormalPositions[0], ToDraw.NormDirections[0]);
-		//	NormalRay.GenerateMesh();
-		//	RenderMesh(Gdi, Cam, NormalRay.mesh, Scalar, RotationRads, Pos, Vec3(0, 0, 0), Vec3(1, 1, 1), 0.f, 0.f, 0.f, EngineShaders::Shader_Material);
-		//	NormalRay.mesh.UseSingleMat = true;
-		//	NormalRay = Ray(ToDraw.NormalPositions[1], ToDraw.NormDirections[0]);
-		//	NormalRay.GenerateMesh();
-		//	NormalRay.mesh.Mat.AmbientColor = Vec3(0, 0, 255);
-		//	RenderMesh(Gdi, Cam, NormalRay.mesh, Scalar, RotationRads, Pos, Vec3(0, 0, 0), Vec3(1, 1, 1), 0.f, 0.f, 0.f, EngineShaders::Shader_Material);
-		//	NormalRay = Ray(ToDraw.NormalPositions[2], ToDraw.NormDirections[0]);
-		//	NormalRay.GenerateMesh();
-		//	NormalRay.mesh.Mat.AmbientColor = Vec3(0, 0, 255);
-		//	RenderMesh(Gdi, Cam, NormalRay.mesh, Scalar, RotationRads, Pos, Vec3(0, 0, 0), Vec3(1, 1, 1), 0.f, 0.f, 0.f, EngineShaders::Shader_Material);
-		//	NormalRay = Ray(ToDraw.NormalPositions[3], ToDraw.NormDirections[0]);
-		//	NormalRay.GenerateMesh();
-		//	NormalRay.mesh.Mat.AmbientColor = Vec3(0, 0, 255);
-		//	RenderMesh(Gdi, Cam, NormalRay.mesh, Scalar, RotationRads, Pos, Vec3(0, 0, 0), Vec3(1, 1, 1), 0.f, 0.f, 0.f, EngineShaders::Shader_Material);
-		//}
-	//}
-	//else
-	//{
-		//EngineGdi->DrawFilledTriangle(PixelRound(ToDraw.Points[0].x), PixelRound(ToDraw.Points[0].y), PixelRound(ToDraw.Points[1].x), PixelRound(ToDraw.Points[1].y), PixelRound(ToDraw.Points[2].x), PixelRound(ToDraw.Points[2].y), BrushPP(RGB(ToDraw.Col.x, ToDraw.Col.y, ToDraw.Col.z)), PenPP(PS_SOLID, 1, RGB(ToDraw.Col.x, ToDraw.Col.y, ToDraw.Col.z)));
-	//}
-//}

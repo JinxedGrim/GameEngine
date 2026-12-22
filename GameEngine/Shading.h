@@ -304,6 +304,19 @@ public:
 	virtual __inline void Run(ShaderArgs* Args) = 0;
 };
 
+
+struct FragmentArgs
+{
+	Vec3 FragPos;
+	Color FragColor = Color(255.0f, 255.0f, 255.0f);
+	Vec3 FragNormal = Vec3(1.0f, 1.0f, 1.0f);
+	Vec3 BaryCoords = Vec3(1.0f, 1.0f, 1.0f);
+	Vec2 PixelCoords = Vec2(0.0f, 0.0f);
+	TextureCoords UVW = TextureCoords(0.0f, 0.0f, 1.0f);
+	float Depth;
+	bool IsInShadow = false;
+};
+
 namespace TerraPGE
 {
 	DEFINE_UNIFORM(TPGE_SHDR_TYPE_, ShaderTypes);
@@ -320,6 +333,7 @@ namespace TerraPGE
 
 	DEFINE_UNIFORM(TPGE_SHDR_VERTEX_BUFFER, TransformedVertexBuffer);
 
+	DEFINE_VARYING(TPGE_SHDR_FRAG_ARGS_, FragmentArgs);
 	DEFINE_VARYING(TPGE_SHDR_FRAG_NORMAL_, Vec3);
 	DEFINE_VARYING(TPGE_SHDR_FRAG_COLOR_, Color);
 	DEFINE_VARYING(TPGE_SHDR_FRAG_POS_, Vec3);
@@ -367,23 +381,18 @@ namespace TerraPGE
 				
 			const auto Shader_Normal = [](ShaderArgs* Args)
 			{
-				const Triangle* Tri = Args->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
-				const Vec3* FragNormal = Args->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_NORMAL_);
-				Color* FragColor = Args->GetVaryingAsPtr<Color>(TPGE_SHDR_FRAG_COLOR_);
-
-				Vec3 n = FragNormal->Normalized();
-
-				FragColor->R = std::clamp<float>((n.x * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f);
-				FragColor->G = std::clamp<float>((n.y * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f);
-				FragColor->B = std::clamp<float>((n.z * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f);
-				FragColor->A = 255.0f;
+				FragmentArgs* FragArgs = Args->GetVaryingAsPtr<FragmentArgs>(TPGE_SHDR_FRAG_ARGS_);
+				Vec3 n = FragArgs->FragNormal.Normalized();
+				FragArgs->FragColor.R = std::clamp<float>(((n.x + 1.0f) * 0.5f), 0.0f, 1.0f);
+				FragArgs->FragColor.G = std::clamp<float>(((n.y + 1.0f) * 0.5f), 0.0f, 1.0f);
+				FragArgs->FragColor.B = std::clamp<float>(((n.z + 1.0f) * 0.5f), 0.0f, 1.0f);
+				FragArgs->FragColor.A = 1.0f;
 			};
 
 
 			const auto Shader_WireFrame = [](ShaderArgs* Args)
 			{
-				const Vec3* BaryCoords = Args->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_BARY_COORDS_);
-				Color* FragColor = Args->GetVaryingAsPtr<Color>(TPGE_SHDR_FRAG_COLOR_);
+				FragmentArgs* FragArgs = Args->GetVaryingAsPtr<FragmentArgs>(TPGE_SHDR_FRAG_ARGS_);
 
 				//TODO:
 				//add these to shader system
@@ -395,15 +404,15 @@ namespace TerraPGE
 				// so if edge distance < thickness of the wire frame 
 				// we set the pixel to the wire frame color
 
-				float Dist = std::min({ BaryCoords->x, BaryCoords->y, BaryCoords->z });
+				float Dist = std::min({ FragArgs->BaryCoords.x, FragArgs->BaryCoords.y, FragArgs->BaryCoords.z });
 
 				if (Dist < WireThickness)
 				{
-					*FragColor = WireColor;
+					FragArgs->FragColor = WireColor;
 				}
 				else
 				{
-					*FragColor = Vec3(0, 0, 0);
+					FragArgs->FragColor = Vec3(0, 0, 0);
 				}
 			};
 
@@ -576,78 +585,74 @@ namespace TerraPGE
 		// Blinn Phong with extra stuff
 		static __inline void  DefaultShader(ShaderArgs* Args)
 		{
-			const Triangle* Tri = Args->GetUniformAsPtr<Triangle>(TPGE_SHDR_TRI_);
-			const TransformedVertexBuffer* Input = Args->GetUniformAsPtr<TransformedVertexBuffer>(TPGE_SHDR_VERTEX_BUFFER);
 
 			const size_t LightCount = *(Args->GetUniformAsPtr<size_t>(TPGE_SHDR_LIGHT_COUNT_));
 			const Material* Mat = Args->GetUniformAsPtr<Material>(TPGE_SHDR_MATERIAL_);
 			const Vec3* LookDir = Args->GetUniformAsPtr<Vec3>(TPGE_SHDR_CAMERA_LDIR_);
 			const Vec3* CamPos = Args->GetUniformAsPtr<Vec3>(TPGE_SHDR_CAMERA_POS_);
+			LightObject** Lights = Args->GetUniformAsRef<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_);
+			FragmentArgs* FragArgs = Args->GetVaryingAsPtr<FragmentArgs>(TPGE_SHDR_FRAG_ARGS_);
 
-			Vec3* FragPos = Args->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_POS_);
-			Vec3* FragNormal = Args->GetVaryingAsPtr<Vec3>(TPGE_SHDR_FRAG_NORMAL_);
-			Color* FragColor = Args->GetVaryingAsPtr<Color>(TPGE_SHDR_FRAG_COLOR_);
-			bool IsInShadow = *Args->GetVaryingAsPtr<bool>(TPGE_SHDR_IS_IN_SHADOW_);
-			const float shadowMul = IsInShadow ? 0.5f : 1.0f;			
-			TextureCoords* UVW = Args->GetVaryingAsPtr<TextureCoords>(TPGE_SHDR_TEX_UVW_);
-			FragNormal->Normalize();
+
+			const float shadowMul = FragArgs->IsInShadow ? 0.5f : 1.0f;
+			FragArgs->FragNormal.Normalize();
 			
 			Vec3 TexColor = Vec3(1.0f, 1.0f, 1.0f); // default white (no effect)
-			TexColor *= (Mat->DiffuseMap != nullptr) ? Mat->DiffuseMap->GetPixelColor(UVW->u, 1.0f - UVW->v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
+			TexColor *= (Mat->DiffuseMap != nullptr) ? Mat->DiffuseMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
 				
-			Vec3 BaseDiffuse = (Mat->DiffuseColor / 255.0f) * TexColor;
+			Vec3 BaseDiffuse = (Mat->DiffuseColor) * TexColor;
 
 			LightObject* Light = nullptr;
 			Vec3 FinalColor = Vec3();
 
-			FragColor->A = 255.0f;
-			FragColor->R = 0.0f;
-			FragColor->G = 0.0f;
-			FragColor->B = 0.0f;
+			FragArgs->FragColor.A = 255.0f;
+			FragArgs->FragColor.R = 0.0f;
+			FragArgs->FragColor.G = 0.0f;
+			FragArgs->FragColor.B = 0.0f;
 
-			LightObject** Lights = Args->GetUniformAsRef<LightObject**>(TPGE_SHDR_LIGHT_OBJECTS_);
-			Vec3 V = (*CamPos - *FragPos).Normalized();
-			float NdotV = std::max(0.0f, FragNormal->Dot(V));
+			Vec3 V = (*CamPos - FragArgs->FragPos).Normalized();
+			float NdotV = std::max(0.0f, FragArgs->FragNormal.Dot(V));
 
 			// Fresnel effect
 			// with schlick approximation
 			//https://en.wikipedia.org/wiki/Fresnel_equations
 			//https://en.wikipedia.org/wiki/Schlick%27s_approximation
-			//Vec3 F0 = Mat->SpecularColor / 255.0f; // or ~0.04 for non-metals
-			Vec3 F0 = Vec3(0.04f, 0.04f, 0.04f); // or ~0.04 for non-metals
-			Vec3 Fresnel = F0 + (Vec3(1.0f, 1.0f, 1.0f) - F0) * pow(1.0f - NdotV, 5.0f); // Schlick
+			Vec3 F0 = Mat->SpecularColor; // or ~0.04 for non-metals
+			//Vec3 F0 = Vec3(0.04f, 0.04f, 0.04f); // or ~0.04 for non-metals
+			const float FresnelBase = 1.0f - NdotV;
+			const float FresnelBase2 = FresnelBase * FresnelBase;
+			const float FresnelFactor = FresnelBase2 * FresnelBase2 * FresnelBase;
+			Vec3 Fresnel = F0 + (Vec3(1.0f, 1.0f, 1.0f) - F0) * FresnelFactor; // Schlick
 
 			for (int i = 0; i < LightCount; i++)
 			{
 				Light = Lights[i];
 
+				float Attenuation = 1.0f;
 				Vec3 LightDir = -Light->GetLightDirection().Normalized();
+				Vec3 LightPos = Light->Transform.GetWorldPosition();
 
 				if (Light->Type == LightTypes::PointLight)
 				{
-					LightDir = (Light->Transform.GetWorldPosition() - *FragPos).Normalized();
+					LightDir = (LightPos - FragArgs->FragPos).Normalized();
 
-					float Distance = (Light->Transform.GetWorldPosition() - *FragPos).Magnitude();
+					float Distance = (LightPos - FragArgs->FragPos).Magnitude();
 
-					float Attenuation = 1.0f / (
+					Attenuation = 1.0f / (
 						((PointLight*)Light)->ConstantAttenuation +
 						((PointLight*)Light)->LinearAttenuation * Distance +
 						((PointLight*)Light)->QuadraticAttenuation * Distance * Distance);
-				}
-				else
-				{
-					LightDir = -Light->GetLightDirection().Normalized();
 				}
 
 				// Blinn specular math
 				//https://en.wikipedia.org/wiki/Blinn–Phong_reflection_model
 				Vec3 H = (LightDir + V).Normalized();
-				float Hdot = std::max(0.0f, FragNormal->Dot(H));
+				float Hdot = std::max(0.0f, FragArgs->FragNormal.Dot(H));
 
 				//float AO = 0.7f + 0.3f * FragNormal->y;
 				float AO = 1.0f; // TODO: add AO map support
 
-				float Li = FragNormal->Dot(LightDir); // Light intensity
+				float Li = FragArgs->FragNormal.Dot(LightDir); // Light intensity
 				float Intensity = std::max<float>(0.0f, Li);
 				const float SpecularIntensity =
 					std::pow(Hdot, Mat->Shininess) *
@@ -655,14 +660,14 @@ namespace TerraPGE
 
 				// Standard phong:
 				//https://en.wikipedia.org/wiki/Phong_reflection_model
-				Vec3 AmbientCol = BaseDiffuse * (Mat->AmbientColor / 255.0f) * Light->AmbientCoeff * AO;
-				Vec3 DiffuseCol = ((((Light->Color / 255.0f) * Light->DiffuseCoeff) * BaseDiffuse) * Intensity);
-				Vec3 SpecularClr = ((((Light->Color / 255.0f) * Light->SpecularCoeff) * (Fresnel)) * SpecularIntensity);
+				Vec3 AmbientCol = BaseDiffuse * (Mat->AmbientColor) * Light->AmbientCoeff * AO;
+				Vec3 DiffuseCol = ((((Light->Color) * Light->DiffuseCoeff) * BaseDiffuse * Attenuation) * Intensity);
+				Vec3 SpecularClr = ((((Light->Color) * Light->SpecularCoeff) * (Fresnel)) * SpecularIntensity * Attenuation);
 
 				DiffuseCol *= (Vec3(1.0f, 1.0f, 1.0f) - Fresnel);
 //				SpecularClr *= Fresnel;
 
-				FinalColor += AmbientCol + ((DiffuseCol + SpecularClr)) * shadowMul;
+				FinalColor += AmbientCol + ((DiffuseCol + SpecularClr) * shadowMul);
 
 				// for point light
 				//Vec3 LDir = Light->Transform.Ge
@@ -670,13 +675,13 @@ namespace TerraPGE
 			}
 				
 			float glow = Mat->EmissiveStrength; /* * pow(1.0 - FragNormal->Dot(*CamLookDir), 4.0f)*/;
-			Vec3 EmissiveCol = (Mat->EmissiveColor / 255.0f) * glow;
+			Vec3 EmissiveCol = (Mat->EmissiveColor) * glow;
 
 			FinalColor = (FinalColor + EmissiveCol);
 
-			FragColor->R = FinalColor.x;
-			FragColor->G = FinalColor.y;
-			FragColor->B = FinalColor.z;
+			FragArgs->FragColor.R = FinalColor.x;
+			FragArgs->FragColor.G = FinalColor.y;
+			FragArgs->FragColor.B = FinalColor.z;
 		};
 
 

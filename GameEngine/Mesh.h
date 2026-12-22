@@ -1182,6 +1182,7 @@ struct TransformedVertexBuffer
 		memcpy(ReciprocalW.data(), Source.ReciprocalW.data(), ReciprocalW.size() * sizeof(float));
 	}
 
+
 	void CopyFrom(const VertexBuffer& Source)
 	{
 		const size_t VertexCount = Source.Vertices.size() / 3;
