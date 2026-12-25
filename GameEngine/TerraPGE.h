@@ -56,7 +56,9 @@
 // X. Object Culling (Bounding Box)
 // X. Dithering (bayer)
 // X. Chromatic Aberration
-
+// X. Point light shadows are broken, they need a shadow map for each face, as well as a depth map, sampling needs a direction
+// X. Serializing and deserializing scenes
+// X. Serializing Objects
 
 
 namespace TerraPGE

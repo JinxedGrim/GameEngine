@@ -189,6 +189,112 @@ public:
 	}
 
 
+	static bool SaveAsMtl(Material* Mat, std::string Path, std::string Prefix="Assets\\")
+	{
+		std::ofstream File(Prefix + Path);
+
+		if (!File.is_open())
+		{
+#ifdef _DEBUG
+			TerraPGE::Core::LogError(
+				"[MATERIAL]",
+				"Failed to save: " + Prefix + Path,
+				0
+			);
+#endif
+			return false;
+		}
+
+		File << std::fixed << std::setprecision(6);
+
+		File << "# TerraPGE Extended Material\n";
+		File << "# Blinn-Phong + PBR\n\n";
+
+		File << "newmtl " << Mat->MaterialName << "\n\n";
+
+		// Surface properties
+		File << "# Surface Colors\n";
+
+		File << "Ka "
+			<< Mat->AmbientColor.x << " "
+			<< Mat->AmbientColor.y << " "
+			<< Mat->AmbientColor.z << "\n";
+
+		File << "Kd "
+			<< Mat->DiffuseColor.x << " "
+			<< Mat->DiffuseColor.y << " "
+			<< Mat->DiffuseColor.z << "\n";
+
+		File << "Ks "
+			<< Mat->SpecularColor.x << " "
+			<< Mat->SpecularColor.y << " "
+			<< Mat->SpecularColor.z << "\n";
+
+		File << "Ke "
+			<< Mat->EmissiveColor.x << " "
+			<< Mat->EmissiveColor.y << " "
+			<< Mat->EmissiveColor.z << "\n\n";
+
+		// Blinn-Phong properties
+		File << "# Blinn-Phong Properties\n";
+
+		File << "Ns " << Mat->Shininess << "\n";
+		File << "d " << Mat->Opacity << "\n";
+		File << "illum 2\n\n";
+
+		// Extended PBR properties
+		File << "# TerraPGE Extended Properties\n";
+
+		File << "Pr " << Mat->Roughness << "\n";
+		File << "Pm " << Mat->Metallic << "\n";
+		File << "Ni " << Mat->RefractiveIndex << "\n";
+		File << "Kr " << Mat->Reflectivity << "\n";
+		File << "Es " << Mat->EmissiveStrength << "\n";
+		File << "AO " << Mat->AO << "\n\n";
+
+		// Texture maps
+		File << "# Texture Maps\n";
+
+		if (Mat->AmbientMap != nullptr)
+			File << "map_Ka " << Mat->AmbientMap->GetPath() << "\n";
+
+		if (Mat->DiffuseMap != nullptr)
+			File << "map_Kd " << Mat->DiffuseMap->GetPath() << "\n";
+
+		if (Mat->SpecularMap != nullptr)
+			File << "map_Ks " << Mat->SpecularMap->GetPath() << "\n";
+
+		if (Mat->EmissiveMap != nullptr)
+			File << "map_Ke " << Mat->EmissiveMap->GetPath() << "\n";
+
+		if (Mat->RoughnessMap != nullptr)
+			File << "map_Ns " << Mat->RoughnessMap->GetPath() << "\n";
+
+		if (Mat->MetallicMap != nullptr)
+			File << "map_Pm " << Mat->MetallicMap->GetPath() << "\n";
+
+		if (Mat->NormalMap != nullptr)
+			File << "map_Bump " << Mat->NormalMap->GetPath() << "\n";
+
+		if (Mat->HeightMap != nullptr)
+			File << "map_height " << Mat->HeightMap->GetPath() << "\n";
+
+		if (Mat->AOMap != nullptr)
+			File << "map_AO " << Mat->AOMap->GetPath() << "\n";
+
+		File.close();
+
+#ifdef _DEBUG
+		TerraPGE::Core::LogInfo(
+			"[MATERIAL]",
+			"Saved Material: " + Prefix + Path
+		);
+#endif
+
+		return true;
+	}
+
+
 	// Need to copy the mat instead of returning it somehow or block modifications to this? 
 	// But honestly if a user is grabbing the null mat they can change it if they want i guess
 	// Not sure on the correct solution TODO
@@ -255,30 +361,36 @@ public:
 		this->SpecularMap = Tex;
 	}
 
+
 	void AddNormalMap(Texture* Tex)
 	{
 		this->NormalMap = Tex;
 	}
+
 
 	void AddEmissiveMap(Texture* Tex)
 	{
 		this->EmissiveMap = Tex;
 	}
 
+
 	void AddRoughnessMap(Texture* Tex)
 	{
 		this->RoughnessMap = Tex;
 	}
+
 
 	void AddMetallicMap(Texture* Tex)
 	{
 		this->MetallicMap = Tex;
 	}
 
+
 	void AddAOMap(Texture* Tex)
 	{
 		this->AOMap = Tex;
 	}
+
 
 	void AddHeightMap(Texture* Tex)
 	{
@@ -324,6 +436,7 @@ private:
 		this->HeightMap = nullptr; // (for parallax/displacement)
 	}
 
+
 	Material(Vec3 AmbientColor, Vec3 DiffuseColor, Vec3 SpecularColor, float Shininess, const std::string& Uri)
 	{
 		this->AmbientColor = AmbientColor;
@@ -343,6 +456,7 @@ private:
 
 		LoadedMaterials.push_back(this);
 	}
+
 
 	~Material()
 	{

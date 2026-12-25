@@ -40,6 +40,7 @@ class ExampleScene : public TerraPGE::Scene
 	bool EndSettings = false;
 	std::thread SettingsTh;
 	Texture* Txt = nullptr;
+	Texture* TxtN = nullptr;
 
 	public:
 
@@ -75,11 +76,15 @@ class ExampleScene : public TerraPGE::Scene
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
 		this->Txt = Texture::Create("Test.bmp");
+		this->TxtN = Texture::Create("Test-normal.bmp");
 		this->AK47 = DEBUG_NEW Mesh("AK47.obj");
 		this->Plane = DEBUG_NEW Mesh("FlatTerrain.obj");
 		this->WorldBlockMat = Material::CreateMaterial(SoftUnlitMatAmbient, SoftUnlitMatDiffuse, SoftUnlitMatSpecular, 32.0f, "Unlit");
 		this->CubeMat = Material::CreateMaterial(SoftUnlitMatAmbient, SoftUnlitMatDiffuse, SoftUnlitMatSpecular, 32.0f, "SmileCubemat");
 		CubeMat->AddTexture(Txt);
+		CubeMat->AddNormalMap(TxtN);
+		Material::SaveAsMtl(this->CubeMat, "SmileCubeMat.mtl");
+
 		this->CubeMsh = DEBUG_NEW PrimitiveMeshes::Cube(1, 1, 1, CubeMat);
 		this->CubeMesh2 = DEBUG_NEW PrimitiveMeshes::Cube(1, 1, 1, WorldBlockMat);
 		this->LoadingMode++;
@@ -94,7 +99,7 @@ class ExampleScene : public TerraPGE::Scene
 		CubeRender = DEBUG_NEW TerraPGE::Renderable(CubeMsh, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 5.f, -4.0f), TerraPGE::EngineShaders::DefaultShader);
 		CubeRender->collider.PhysicsEnabled = false;
 		Ak47Render = DEBUG_NEW TerraPGE::Renderable(CubeMesh2, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 6.f, 4.0f), TerraPGE::EngineShaders::DefaultShader);
-		PlaneRender = DEBUG_NEW TerraPGE::Renderable(Plane, Vec3(2.0f, 1.0f, 2.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, 0.0f), TerraPGE::EngineShaders::DefaultShader);
+		PlaneRender = DEBUG_NEW TerraPGE::Renderable(Plane, Vec3(2.0f, 1.0f, 2.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, 0.0f), TerraPGE::EngineShaders::DebugShaders::Shader_BarryCoords);
 		//TerraPGE::EngineShaders::Shader_Frag_Phong         Shader_Texture_Only
 		AABBColliderParams params = Collider::CalculateAABB(Ak47Render->mesh);
 		Ak47Render->AddAABBCollider(params, 1.0f, 0.2f, DEFAULT_LAYER, COLLISION_MASK_EVERYTHING, InitialVelocity);

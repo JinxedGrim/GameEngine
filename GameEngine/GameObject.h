@@ -102,6 +102,15 @@ public:
 		this->collider.AddRigidBody(MassInKg, Restitution, InitialVelocity);
 	}
 
+
+	virtual void Serialize(std::string Path, std::string Prefix="\\Assets")
+	{
+		std::ofstream outFile(Prefix + Path, std::ios::binary);
+		outFile.write(reinterpret_cast<const char*>(&Transform), sizeof(ObjectTransform));
+		outFile.write(reinterpret_cast<const char*>(&collider), sizeof(Collider));
+	}
+
+
 	ObjectTransform Transform = ObjectTransform(Vec3(0.0f, 0.0f, 0.0f), Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f));
 	Collider collider = Collider(nullptr);
 };

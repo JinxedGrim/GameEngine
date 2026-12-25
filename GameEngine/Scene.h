@@ -3,8 +3,8 @@
 
 // TODO:
 // Cahnge MainCamera to something that specifys that its the camera being rendered
-//
-//
+// Make gameobject what is stored for roots (overloadable types) 
+// Maybe rework renderable into a component system so that it can be attached to gameobjects and other things rather tham being a gameobject itself
 //
 
 
@@ -18,13 +18,14 @@ namespace TerraPGE
 
 	class Scene
 	{
+		// store a list of assets -- this list should be immutable and only be cleared when the scene is destroyed
 		std::vector<TerraPGE::Renderable*> RenderQueue;
 		std::vector<LightObject*> Lights;
 		std::vector<TerraPGE::Renderable*> Roots;
 
 	public:
-		Camera* MainCamera;
 		EnvironmentRenderable* SkyboxToRender = nullptr;
+		Camera* MainCamera;
 
 		Scene()
 		{
@@ -61,11 +62,13 @@ namespace TerraPGE
 			return &this->RenderQueue;
 		}
 
+		
 		// certainly a proper way is to copy TODO
 		const std::vector<LightObject*>* GetLights()
 		{
 			return &this->Lights;
 		}
+
 
 		const std::vector <Renderable*> GetRoots() 
 		{
@@ -91,9 +94,17 @@ namespace TerraPGE
 
 
 		virtual void BeginScene(WndCreator&) = 0;
+		
+		
 		virtual void RunTick(GdiPP*, WndCreator&, const float&) = 0;
+		
+		
 		virtual void DrawSceneGUI(GdiPP* Gdi, const float& ElapsedTime) = 0;
+		
+		
 		virtual void DrawLoadingScreen(GdiPP* Gdi) = 0;
+	
+		
 		virtual void EndScene()
 		{
 			TerraPGE::Core::LogInfo("[SCENE]", "EndScene Called");

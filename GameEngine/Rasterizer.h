@@ -234,6 +234,7 @@ namespace TerraPGE::Renderer
 		}
 	}
 
+
 	uint8_t GetClipOutCode(const Vec4& V)
 	{
 		uint8_t Code = 0;
@@ -558,7 +559,6 @@ namespace TerraPGE::Renderer
 
 		Interp.SetInvW(InvW0, InvW1, InvW2);
 
-
 		// Triangle bounding box
 		int minX = std::max(0, (int)std::floor(std::min({ v0.x, v1.x, v2.x })));
 		int maxX = std::min(ScreenWidth - 1, (int)std::ceil(std::max({ v0.x, v1.x, v2.x })));
@@ -606,12 +606,6 @@ namespace TerraPGE::Renderer
 				if (alpha < 0 || beta < 0 || gamma < 0)
 					continue;
 
-				if (false)
-				{
-					Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, alpha, beta, gamma);
-					continue;
-				}
-
 				float Depth =
 					alpha * v0.z +
 					beta * v1.z +
@@ -653,6 +647,14 @@ namespace TerraPGE::Renderer
 
 					FragArgs->BaryCoords = Vec3(alpha, beta, gamma);;
 					FragArgs->PixelCoords = Vec2((float)x, (float)y);
+
+					FragArgs->TexColor = Vec3(1.0f, 1.0f, 1.0f); // default white (no effect)
+					FragArgs->TexColor *= (Mat->DiffuseMap != nullptr) ? Mat->DiffuseMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
+
+					FragArgs->SampledEmissive = Vec3(0.0f, 0.0f, 0.0f); // default black (no effect)
+					FragArgs->SampledEmissive *= (Mat->EmissiveMap != nullptr) ? Mat->EmissiveMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
+
+					
 
 					if (false)
 					{
@@ -882,6 +884,7 @@ namespace TerraPGE::Renderer
 			float InvW0 = 1 / w0;
 			float InvW1 = 1 / w1;
 			float InvW2 = 1 / w2;
+
 			BaryCoords Interp;
 
 			Interp.SetInvW(InvW0, InvW1, InvW2);

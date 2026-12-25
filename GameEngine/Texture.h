@@ -95,10 +95,11 @@ public:
 class Image2D
 {
 	std::vector<unsigned char> PixelData = {};
-	bool Loaded = false;
-	bool StoreNormalized = true;
 	int Width = 0;
 	int Height = 0;
+	bool Loaded = false;
+	bool StoreNormalized = true;
+	std::string Path = "";
 
 	Image2D()
 	{
@@ -111,6 +112,8 @@ class Image2D
 	bool LoadBMP(const std::string& filename)
 	{
 		std::ifstream file(filename, std::ios::in | std::ios::binary);
+
+		this->Path = filename;
 
 		if (!file || !file.is_open())
 		{
@@ -163,7 +166,11 @@ class Image2D
 		this->Loaded = true;
 		return true;
 	}
-
+	
+	std::string GetPath() const
+	{
+		return this->Path;
+	}
 
 	bool LoadSPR(const std::string& filename)
 	{
@@ -208,6 +215,8 @@ class Image2D
 		Image2D* Out = new Image2D();
 
 		bool Success = false;
+
+		Out->Path = FilePath;
 
 		if (FilePath.find(".bmp") != std::string::npos)
 		{
@@ -359,6 +368,10 @@ class Texture
 	public:
 	bool Used = false;
 
+	std::string GetPath() const
+	{
+		return this->Image->GetPath();
+	}
 
 	void SetWrapMode(WrappingMode WrapMode)
 	{

@@ -312,6 +312,11 @@ struct FragmentArgs
 	Vec3 FragNormal = Vec3(1.0f, 1.0f, 1.0f);
 	Vec3 BaryCoords = Vec3(1.0f, 1.0f, 1.0f);
 	Vec2 PixelCoords = Vec2(0.0f, 0.0f);
+	Vec3 TexColor = Vec3(1.0f, 1.0f, 1.0f);
+	Vec3 SampledEmissive = Vec3(0.0f, 0.0f, 0.0f);
+	Vec3 SampledAO = Vec3(0.0f, 0.0f, 0.0f);
+	Vec3 SampledSpecular = Vec3(0.0f, 0.0f, 0.0f);
+	
 	TextureCoords UVW = TextureCoords(0.0f, 0.0f, 1.0f);
 	float Depth;
 	bool IsInShadow = false;
@@ -459,6 +464,15 @@ namespace TerraPGE
 				FragColor->A = 255.0f;
 			};
 
+
+			const auto Shader_BarryCoords = [](ShaderArgs* Args)
+			{
+				FragmentArgs* FragArgs = Args->GetVaryingAsPtr<FragmentArgs>(TPGE_SHDR_FRAG_ARGS_);
+				FragArgs->FragColor.R = FragArgs->BaryCoords.x;
+				FragArgs->FragColor.G = FragArgs->BaryCoords.y;
+				FragArgs->FragColor.B = FragArgs->BaryCoords.z;
+				FragArgs->FragColor.A = 1.0f;
+			};
 		}
 
 
@@ -596,11 +610,9 @@ namespace TerraPGE
 
 			const float shadowMul = FragArgs->IsInShadow ? 0.5f : 1.0f;
 			FragArgs->FragNormal.Normalize();
-			
-			Vec3 TexColor = Vec3(1.0f, 1.0f, 1.0f); // default white (no effect)
-			TexColor *= (Mat->DiffuseMap != nullptr) ? Mat->DiffuseMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
-				
-			Vec3 BaseDiffuse = (Mat->DiffuseColor) * TexColor;
+
+
+			Vec3 BaseDiffuse = (Mat->DiffuseColor) * FragArgs->TexColor;
 
 			LightObject* Light = nullptr;
 			Vec3 FinalColor = Vec3();
