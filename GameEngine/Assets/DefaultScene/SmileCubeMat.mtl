@@ -1,0 +1,25 @@
+# TerraPGE Extended Material
+# Blinn-Phong + PBR
+
+newmtl SmileCubemat
+
+# Surface Colors
+Ka 0.150000 0.150000 0.150000
+Kd 0.250000 0.250000 0.250000
+Ks 0.100000 0.100000 0.100000
+Ke 0.000000 0.000000 0.000000
+
+# Blinn-Phong Properties
+Ns 32.000000
+d 1.000000
+illum 2
+
+# TerraPGE Extended Properties
+Pr 0.500000
+Pm 0.000000
+Ni 1.000000
+Kr 0.000000
+Es 0.000000
+AO 1.000000
+
+# Texture Maps
