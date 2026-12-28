@@ -75,10 +75,10 @@ class ExampleScene : public TerraPGE::Scene
 
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
-		this->Txt = Texture::Create("Test.bmp");
-		this->TxtN = Texture::Create("Test-normal.bmp");
+		this->Txt = Texture::Create("DefaultScene\\Test.bmp");
+		this->TxtN = Texture::Create("DefaultScene\\Test-normal.bmp");
 		this->AK47 = DEBUG_NEW Mesh("AK47.obj");
-		this->Plane = DEBUG_NEW Mesh("FlatTerrain.obj");
+		this->Plane = DEBUG_NEW Mesh("DefaultScene\\FlatTerrain.obj");
 		this->WorldBlockMat = Material::CreateMaterial(SoftUnlitMatAmbient, SoftUnlitMatDiffuse, SoftUnlitMatSpecular, 32.0f, "Unlit");
 		this->CubeMat = Material::CreateMaterial(SoftUnlitMatAmbient, SoftUnlitMatDiffuse, SoftUnlitMatSpecular, 32.0f, "SmileCubemat");
 		CubeMat->AddTexture(Txt);
