@@ -649,10 +649,10 @@ namespace TerraPGE::Renderer
 					FragArgs->PixelCoords = Vec2((float)x, (float)y);
 
 					FragArgs->TexColor = Vec3(1.0f, 1.0f, 1.0f); // default white (no effect)
-					FragArgs->TexColor *= (Mat->DiffuseMap != nullptr) ? Mat->DiffuseMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
+					FragArgs->TexColor *= (RenderMaterial->DiffuseMap != nullptr) ? RenderMaterial->DiffuseMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
 
 					FragArgs->SampledEmissive = Vec3(0.0f, 0.0f, 0.0f); // default black (no effect)
-					FragArgs->SampledEmissive *= (Mat->EmissiveMap != nullptr) ? Mat->EmissiveMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
+					FragArgs->SampledEmissive *= (RenderMaterial->EmissiveMap != nullptr) ? RenderMaterial->EmissiveMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
 
 					
 
