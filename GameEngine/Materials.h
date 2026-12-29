@@ -12,34 +12,39 @@
 class Material
 {
 public:
+	// Blinn phong coloringws
 	Vec3 AmbientColor = Vec3(0.0f, 0.0f, 0.0f);
 	Vec3 DiffuseColor = Vec3(0.0f, 0.0f, 0.0f);
 	Vec3 SpecularColor = Vec3(0.0f, 0.0f, 0.0f);
 	Vec3 EmissiveColor = Vec3(_NULL_MATERIAL_VALUES);
-
-	//Core Blinn Phong
+	// Blinn Phong constants
 	float Shininess = 32.0f;
 	float EmissiveStrength = 1.0f;
-	float Reflectivity = 0.0f;     // For mirror/reflection intensity
-	float Opacity = 1.0f;          // For transparency or alpha blending
-	float RefractiveIndex = 1.0f;  // For refraction (if you add that later)
+	float Reflectivity = 0.0f;     // For mirror/reflection intensity (not implemented)
+	float Opacity = 1.0f;          // For transparency or alpha blending (not implemented)
+	float RefractiveIndex = 1.0f;  // For refraction (not implemented)
 
 	// Core PBR params
 	float Metallic = 0.0f;          // 0 = dielectric, 1 = metal
 	float Roughness = 0.5f;         // Microfacet roughness
 	float AO = 1.0f;                // Ambient occlusion multiplier
 
+	float Clearcoat = 0.0f;           // Additional specular coating
+	float ClearcoatRoughness = 0.1f;
+	float Sheen = 0.0f;               // Soft grazing-angle reflection
+	float SheenRoughness = 0.5f;
+
+
+	// Blinn phong textures
 	Texture* AmbientMap = nullptr;
 	Texture* DiffuseMap = nullptr;
 	Texture* SpecularMap = nullptr;
 	Texture* EmissiveMap = nullptr;
+	Texture* NormalMap = nullptr; 
+	Texture* HeightMap = nullptr; // (for parallax/displacement)
 
 	Texture* RoughnessMap = nullptr; // used as shininess map in blinn-phong, roughness map in pbr
 	Texture* MetallicMap = nullptr;
-
-	Texture* NormalMap = nullptr;
-	Texture* HeightMap = nullptr; // (for parallax/displacement)
-
 	Texture* AOMap = nullptr;
 
 	// add more properties TODO
@@ -115,24 +120,52 @@ public:
 						std::string propKeyword;
 						ssProp >> propKeyword;
 
-						if (propKeyword == "Ka")
+						if (line.find("newmtl") != std::string::npos)
+							break;
+
+						else if (propKeyword == "Ka")
 						{
 							ssProp >> Mat->AmbientColor.x >> Mat->AmbientColor.y >> Mat->AmbientColor.z;
-							Mat->AmbientColor;
 						}
 						else if (propKeyword == "Kd")
 						{
 							ssProp >> Mat->DiffuseColor.x >> Mat->DiffuseColor.y >> Mat->DiffuseColor.z;
-							Mat->DiffuseColor;
+						}
+						else if (propKeyword == "Ke")
+						{
+							ssProp >> Mat->EmissiveColor.x >> Mat->EmissiveColor.y >> Mat->EmissiveColor.z;
 						}
 						else if (propKeyword == "Ks")
 						{
 							ssProp >> Mat->SpecularColor.x >> Mat->SpecularColor.y >> Mat->SpecularColor.z;
-							Mat->SpecularColor;
 						}
 						else if (propKeyword == "Ns")
-						{
+						{	
 							ssProp >> Mat->Shininess;
+						}
+						else if (propKeyword == "Es")
+						{
+							ssProp >> Mat->EmissiveStrength;
+						}
+						else if (propKeyword == "AO")
+						{
+							ssProp >> Mat->AO;
+						}
+						else if (propKeyword == "Pr")
+						{
+							ssProp >> Mat->Roughness;
+						}
+						else if (propKeyword == "Pm")
+						{
+							ssProp >> Mat->Metallic;
+						}
+						else if (propKeyword == "Ni")
+						{
+							ssProp >> Mat->RefractiveIndex;
+						}
+						else if (propKeyword == "Kr")
+						{
+							ssProp >> Mat->Reflectivity;
 						}
 						else if (propKeyword == "map_Ka")
 						{
@@ -143,7 +176,7 @@ public:
 #ifdef _DEBUG
 								TerraPGE::Core::LogInfo("[MATERIAL]", "Loading Texture (ka): " + textureFilePath);
 #endif
-								Texture* txt = Texture::Create(textureFilePath);
+								Texture* txt = Texture::Create(textureFilePath, Texture::WrappingMode::Clamp, Prefix);
 								Mat->AddAmbientMap((txt));
 							}
 						}
@@ -156,13 +189,70 @@ public:
 #ifdef _DEBUG
 								TerraPGE::Core::LogInfo("[MATERIAL]", "Loading Texture (kd): " + textureFilePath);
 #endif
-								Texture* txt = Texture::Create(textureFilePath);
+								Texture* txt = Texture::Create(textureFilePath, Texture::WrappingMode::Clamp, Prefix);
 								Mat->AddTexture(txt);
 							}
 						}
-
-						if (line.find("newmtl") != std::string::npos)
-							break;
+						else if (propKeyword == "map_Ks")
+						{
+							std::string textureFilePath;
+							ssProp >> textureFilePath;
+							if (textureFilePath != "")
+							{
+#ifdef _DEBUG
+								TerraPGE::Core::LogInfo("[MATERIAL]", "Loading Texture (ks): " + textureFilePath);
+#endif
+								Texture* txt = Texture::Create(textureFilePath, Texture::WrappingMode::Clamp, Prefix);
+								Mat->AddSpecularMap(txt);
+							}
+						}
+						else if (propKeyword == "map_Bump")
+						{
+							std::string textureFilePath;
+							ssProp >> textureFilePath;
+							if (textureFilePath != "")
+							{
+#ifdef _DEBUG
+								TerraPGE::Core::LogInfo("[MATERIAL]", "Loading Texture (kd): " + textureFilePath);
+#endif
+								Texture* txt = Texture::Create(textureFilePath, Texture::WrappingMode::Clamp, Prefix);
+								Mat->AddNormalMap(txt);
+							}
+						}
+						else if (propKeyword == "map_Ke")
+						{
+							std::string textureFilePath;
+							ssProp >> textureFilePath;
+							if (textureFilePath != "")
+							{
+#ifdef _DEBUG
+								TerraPGE::Core::LogInfo("[MATERIAL]", "Loading Texture (e): " + textureFilePath);
+#endif
+								Texture* txt = Texture::Create(textureFilePath, Texture::WrappingMode::Clamp, Prefix);
+								Mat->AddEmissiveMap(txt);
+							}
+						}
+						else if (propKeyword == "#")
+						{
+							continue;
+						}
+						else if (propKeyword == "illum")
+						{
+							// Set shader type
+							continue;
+						}
+						else if (propKeyword == "d")
+						{
+							ssProp >> Mat->Opacity;
+						}
+						else if (propKeyword.empty())
+						{
+							continue;
+						}
+						else
+						{
+							TerraPGE::Core::LogWarning("[MATERIAL]", "Unknown keyword: " + propKeyword);
+						}
 					}
 
 					break;

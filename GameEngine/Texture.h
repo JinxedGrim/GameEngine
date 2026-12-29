@@ -83,6 +83,16 @@ public:
 		};
 	}
 
+	__inline TextureCoords operator - (const TextureCoords& B)
+	{
+		return
+		{
+			this->u - B.u,
+			this->v - B.v,
+			this->w - B.w
+		};
+	}
+
 	void Lerped(const TextureCoords& end, float t)
 	{
 		this->u = this->u + (end.u - this->u) * t;
@@ -261,7 +271,7 @@ class Image2D
 		int g = static_cast<int>(this->PixelData[index + 1]);
 		int r = static_cast<int>(this->PixelData[index + 2]);
 
-		return Color(r, g, b, 255).Normalized();
+		return Color(r, g, b, 1.0f).Normalized();
 	}
 
 
@@ -354,7 +364,7 @@ class Texture
 
 	Texture(const std::string& Filename, WrappingMode Mode = WrappingMode::Clamp, const std::string& Prefix = "Assets\\")
 	{
-		TerraPGE::Core::LogInfo("[CUBEMAP]", "Loading Texture: " + Filename);
+		TerraPGE::Core::LogInfo("[Texture]", "Loading Texture: " + Filename);
 		this->Image = Image2D::Load(Prefix + Filename);
 
 		this->Used = (this->Image != nullptr && this->Image->IsLoaded());
@@ -444,7 +454,7 @@ class Texture
 
 	static void Delete(Texture*& texture)
 	{
-		if (texture == nullptr)
+		if (texture == nullptr || texture->Used)
 		{
 			return;
 		}
@@ -584,6 +594,6 @@ class CubeMap
 		u = (u + 1.0f) * 0.5f;
 		v = (v + 1.0f) * 0.5f;
 
-		return Faces[face]->GetColorAtPixel(u, v).Normalized();
+		return Faces[face]->GetColorAtPixel(u, v);
 	}
 };

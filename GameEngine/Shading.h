@@ -505,7 +505,7 @@ namespace TerraPGE
 
 			Vec3 LDir = (Light->Transform.GetLocalPosition() - ((P1 + P2 + P3) / 3.0f)).Normalized();
 
-			float Li = std::max<float>(0.0f, Tri->GetTriangleFaceNormal(Input).Dot(LDir));
+			float Li = std::max<float>(0.0f, Tri->CalcTriangleFaceNormal(Input).Dot(LDir));
 
 			Vec3 AmbientCol = Mat->AmbientColor * Light->AmbientCoeff;
 			Vec3 DiffuseCol = Mat->DiffuseColor * Li;
@@ -539,7 +539,7 @@ namespace TerraPGE
 			Vec3 P1 = Tri->GetPoint(Input, 0);
 			Vec3 P2 = Tri->GetPoint(Input, 1);
 			Vec3 P3 = Tri->GetPoint(Input, 2);
-			Vec3 FaceNormal = Tri->GetTriangleFaceNormal(Input);
+			Vec3 FaceNormal = Tri->CalcTriangleFaceNormal(Input);
 
 			Vec3 LDir = (Light->Transform.GetLocalPosition() - ((P1 + P2 + P3) / 3.0f)).Normalized();
 
@@ -567,7 +567,7 @@ namespace TerraPGE
 			Vec3 P1 = Tri->GetPoint(Input, 0);
 			Vec3 P2 = Tri->GetPoint(Input, 1);
 			Vec3 P3 = Tri->GetPoint(Input, 2);
-			Vec3 FaceNormal = Tri->GetTriangleFaceNormal(Input);
+			Vec3 FaceNormal = Tri->CalcTriangleFaceNormal(Input);
 
 			LightObject* Light = nullptr;
 			if (LightCount <= 0)
@@ -599,7 +599,6 @@ namespace TerraPGE
 		// Blinn Phong with extra stuff
 		static __inline void  DefaultShader(ShaderArgs* Args)
 		{
-
 			const size_t LightCount = *(Args->GetUniformAsPtr<size_t>(TPGE_SHDR_LIGHT_COUNT_));
 			const Material* Mat = Args->GetUniformAsPtr<Material>(TPGE_SHDR_MATERIAL_);
 			const Vec3* LookDir = Args->GetUniformAsPtr<Vec3>(TPGE_SHDR_CAMERA_LDIR_);
@@ -631,6 +630,11 @@ namespace TerraPGE
 			//https://en.wikipedia.org/wiki/Schlick%27s_approximation
 			Vec3 F0 = Mat->SpecularColor; // or ~0.04 for non-metals
 			//Vec3 F0 = Vec3(0.04f, 0.04f, 0.04f); // or ~0.04 for non-metals
+			//Vec3 DielectricF0 = Mat->SpecularColor;
+			//Vec3 MetallicF0 = BaseDiffuse;
+			//Vec3 F0 = DielectricF0 * (1.0f - Metallic)
+			//	+ MetallicF0 * Metallic;
+
 			const float FresnelBase = 1.0f - NdotV;
 			const float FresnelBase2 = FresnelBase * FresnelBase;
 			const float FresnelFactor = FresnelBase2 * FresnelBase2 * FresnelBase;
@@ -668,7 +672,7 @@ namespace TerraPGE
 				float Intensity = std::max<float>(0.0f, Li);
 				const float SpecularIntensity =
 					std::pow(Hdot, Mat->Shininess) *
-					static_cast<float>(NdotV > 0.0f);
+					static_cast<float>(NdotV > 0.0f && Intensity > 0.0f);
 
 				// Standard phong:
 				//https://en.wikipedia.org/wiki/Phong_reflection_model
@@ -676,7 +680,7 @@ namespace TerraPGE
 				Vec3 DiffuseCol = ((((Light->Color) * Light->DiffuseCoeff) * BaseDiffuse * Attenuation) * Intensity);
 				Vec3 SpecularClr = ((((Light->Color) * Light->SpecularCoeff) * (Fresnel)) * SpecularIntensity * Attenuation);
 
-				DiffuseCol *= (Vec3(1.0f, 1.0f, 1.0f) - Fresnel);
+				//DiffuseCol *= (Vec3(1.0f, 1.0f, 1.0f) - Fresnel);
 //				SpecularClr *= Fresnel;
 
 				FinalColor += AmbientCol + ((DiffuseCol + SpecularClr) * shadowMul);
@@ -687,7 +691,7 @@ namespace TerraPGE
 			}
 				
 			float glow = Mat->EmissiveStrength; /* * pow(1.0 - FragNormal->Dot(*CamLookDir), 4.0f)*/;
-			Vec3 EmissiveCol = (Mat->EmissiveColor) * glow;
+			Vec3 EmissiveCol = FragArgs->SampledEmissive * (Mat->EmissiveColor) * glow;
 
 			FinalColor = (FinalColor + EmissiveCol);
 
