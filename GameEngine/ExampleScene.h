@@ -77,15 +77,7 @@ class ExampleScene : public TerraPGE::Scene
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
 		this->Plane = DEBUG_NEW Mesh("FlatTerrain.obj", "Assets\\DefaultScene\\");
-
-		//this->Txt = Texture::Create("Test.bmp", Texture::WrappingMode::Clamp, "Assets\\DefaultScene\\");
-		//this->TxtN = Texture::Create("Test-normal.bmp", Texture::WrappingMode::Clamp, "Assets\\DefaultScene\\");
-		//this->TxtE = Texture::Create("Test-emissive.bmp", Texture::WrappingMode::Clamp, "Assets\\DefaultScene\\");
-
-		//this->CubeMat = Material::CreateMaterial(SoftUnlitMatAmbient, SoftUnlitMatDiffuse, SoftUnlitMatSpecular, 32.0f, "SmileCubemat");
 		this->CubeMat = Material::LoadMaterialFile("SmileCubeMat.mtl", "SmileCubemat", "Assets\\DefaultScene\\");
-		//Material::SaveAsMtl(this->CubeMat, "SmileCubeMat.mtl", "Assets\\DefaultScene\\");
-
 		this->CubeMsh = DEBUG_NEW PrimitiveMeshes::Cube(1, 1, 1, CubeMat);
 		this->CubeMesh2 = DEBUG_NEW PrimitiveMeshes::Cube(1, 1, 1, WorldBlockMat);
 		this->LoadingMode++;
