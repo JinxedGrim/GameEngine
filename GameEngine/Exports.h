@@ -88,6 +88,8 @@ namespace TerraPGE
 				{
 					return exScene->MainCamera;
 				}
+
+				return nullptr;
 			}
 
 			TPGE_API void ChangeCameraPosition(void* Cam, float x, float y, float z)
@@ -101,22 +103,25 @@ namespace TerraPGE
 		{
 			struct MaterialInfo
 			{
-				float ACr;
-				float ACg;
-				float ACb;
-				float DCr;
-				float DCg;
-				float DCb;
-				float SCr;
-				float SCg;
-				float SCb;
-				float ECr;
-				float ECg;
-				float ECb;
-				float Es;
-				char* DiffuseMapName;
-				char* SpecularMapName;
-				char* EmmissiveMapName;
+				Vec3 AmbientColor;
+				Vec3 DiffuseColor;
+				Vec3 SpecularColor;
+				Vec3 EmissiveColor;
+
+				float EmissiveStrength;
+				float Shininess;
+				float Reflectivity;
+				float Opacity;
+				float RefractiveIndex;
+				float Metallic;
+				float Roughness;
+				float AO;
+
+				void* DiffuseMap;
+				void* SpecularMap;
+				void* EmissiveMap;
+				void* NormalMap;
+
 				char* MaterialName;
 			};
 
@@ -129,9 +134,36 @@ namespace TerraPGE
 
 			namespace Material
 			{
+				TPGE_API void SetMaterialInfo(MaterialInfo Info, void* Material)
+				{
+					if (Material == nullptr)
+						return;
+
+					::Material* mat = static_cast<::Material*>(Material);
+					mat->AmbientColor = Info.AmbientColor;
+					mat->DiffuseColor = Info.DiffuseColor;
+					mat->AddTexture((::Texture*)Info.DiffuseMap);
+					mat->SpecularColor = Info.SpecularColor;
+					mat->AddSpecularMap((::Texture*)Info.SpecularMap);
+					mat->EmissiveColor = Info.EmissiveColor;
+					mat->AddEmissiveMap((::Texture*)Info.EmissiveMap);
+					mat->EmissiveStrength = Info.EmissiveStrength;
+					mat->AddNormalMap((::Texture*)Info.NormalMap);
+					mat->Shininess = Info.Shininess;
+					mat->Reflectivity = Info.Reflectivity;
+					mat->Opacity = Info.Opacity;
+					mat->RefractiveIndex = Info.RefractiveIndex;
+					mat->Metallic = Info.Metallic;
+					mat->Roughness = Info.Roughness;
+					mat->AO = Info.AO;
+				}
+
+
 				TPGE_API void* CreateMaterial(MaterialInfo info)
 				{
-					return ::Material::CreateMaterial(Vec3(info.ACr, info.ACg, info.ACb), Vec3(info.DCr, info.DCg, info.DCb), Vec3(info.SCr, info.SCg, info.SCb), info.Es, std::string(info.MaterialName));
+					::Material* mat = ::Material::CreateMaterial(info.AmbientColor, info.DiffuseColor, info.SpecularColor, info.Shininess, std::string(info.MaterialName));
+					SetMaterialInfo(info, mat);
+					return mat;
 				}
 
 				TPGE_API void** GetAllLoadedMaterials()
@@ -139,10 +171,6 @@ namespace TerraPGE
 					return (void**)(::Material::LoadedMaterials.data());
 				}
 
-				TPGE_API void** SetMaterialInfo(MaterialInfo Info, void* Material)
-				{
-					return nullptr;
-				}
 
 				namespace Texture
 				{
@@ -151,6 +179,8 @@ namespace TerraPGE
 //						return ::Texture::Create(Vec3(info.ACr, info.ACg, info.ACb), Vec3(info.DCr, info.DCg, info.DCb), Vec3(info.SCr, info.SCg, info.SCb), info.Es, std::string(info.MaterialName));
 						return nullptr;
 					}
+
+					// load texture from file
 
 					TPGE_API void** GetAllLoadedTextures()
 					{
@@ -189,7 +219,7 @@ namespace TerraPGE
 				if (exScene)
 				{
 					const std::vector<TerraPGE::Renderable*>* objects = exScene->GetObjects();
-					if (index < objects->size())
+					if (index >= 0 && index < objects->size()) 
 					{
 						return (*objects)[index];
 					}
@@ -221,35 +251,43 @@ namespace TerraPGE
 
 				::Material* mat = rend->mesh->Materials[mIdx];
 
-				MaterialInfo info;
+				MaterialInfo info = {};
 
-				info.ACr = mat->AmbientColor.x;
-				info.ACg = mat->AmbientColor.y;
-				info.ACb = mat->AmbientColor.z;
-				info.DCr = mat->DiffuseColor.x;
-				info.DCg = mat->DiffuseColor.y;
-				info.DCb = mat->DiffuseColor.z;
-				info.SCr = mat->SpecularColor.x;
-				info.SCg = mat->SpecularColor.y;
-				info.SCb = mat->SpecularColor.z;
-				info.ECr = mat->EmissiveColor.x;
-				info.ECg = mat->EmissiveColor.y;
-				info.ECb = mat->EmissiveColor.z;
-				info.Es = mat->EmissiveStrength;
+				info.AmbientColor = mat->AmbientColor;
+				info.DiffuseColor = mat->DiffuseColor;
+				info.SpecularColor = mat->SpecularColor;
+				info.EmissiveColor = mat->EmissiveColor;
+				info.EmissiveStrength = mat->EmissiveStrength;
 
 				if(mat->DiffuseMap)
-					info.DiffuseMapName = _strdup(mat->DiffuseMap->Name.c_str());
+					info.DiffuseMap = mat->DiffuseMap;
 
 				if (mat->SpecularMap)
-					info.SpecularMapName = _strdup(mat->SpecularMap->Name.c_str());
+					info.SpecularMap = mat->SpecularMap;
+
+				if (mat->NormalMap)
+					info.NormalMap = mat->NormalMap;
 
 				if (mat->EmissiveMap)	
-					info.EmmissiveMapName = _strdup(mat->EmissiveMap->Name.c_str());
+					info.EmissiveMap = mat->EmissiveMap;
 
 				if (!mat->MaterialName.empty())
 					info.MaterialName = _strdup(mat->MaterialName.c_str());
 
 				return info;
+			}
+
+
+			TPGE_API void* GetObjectMaterial(void* object, __int32 mIdx)
+			{
+				TerraPGE::Renderable* rend = static_cast<TerraPGE::Renderable*>(object);
+				
+				if (rend && !rend->mesh->Materials.empty())
+				{
+					return rend->mesh->Materials[mIdx];
+				}
+
+				return nullptr;
 			}
 
 
@@ -269,12 +307,7 @@ namespace TerraPGE
 				TerraPGE::Renderable* rend = static_cast<TerraPGE::Renderable*>(object);
 				::Material* mat = rend->mesh->Materials[mIdx];
 
-				mat->AmbientColor = Vec3(info.ACr, info.ACg, info.ACb);
-				mat->DiffuseColor = Vec3(info.DCr, info.DCg, info.DCb);
-				mat->SpecularColor = Vec3(info.SCr, info.SCg, info.SCb);
-				mat->EmissiveColor = Vec3(info.ECr, info.ECg, info.ECb);
-				mat->EmissiveStrength = info.Es;
-				mat->MaterialName = std::string(info.MaterialName);
+				::TerraPGE::API::ObjectInterface::Material::SetMaterialInfo(info, mat);
 			}
 
 
@@ -288,6 +321,9 @@ namespace TerraPGE
 			{
 
 			}
+
+
+
 		}
 	}
 }
