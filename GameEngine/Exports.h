@@ -4,7 +4,8 @@
 #else
 #define TPGE_API 
 #endif
-#include "ExampleScene.h"
+#include "TerraPGE.h"
+#include "MatXViewerScene.h"
 
 namespace TerraPGE
 {
@@ -65,7 +66,7 @@ namespace TerraPGE
 		{
 			TPGE_API void DestroyScene(void* scene)
 			{
-				ExampleScene* exScene = static_cast<ExampleScene*>(scene);
+				MatXViewerScene* exScene = static_cast<MatXViewerScene*>(scene);
 				if (exScene)
 				{
 					delete exScene;
@@ -83,7 +84,7 @@ namespace TerraPGE
 		{
 			TPGE_API void* GetMainCamera(void* scene)
 			{
-				ExampleScene* exScene = static_cast<ExampleScene*>(scene);
+				MatXViewerScene* exScene = static_cast<MatXViewerScene*>(scene);
 				if (exScene && exScene->MainCamera)
 				{
 					return exScene->MainCamera;
@@ -123,6 +124,9 @@ namespace TerraPGE
 				void* NormalMap;
 
 				char* MaterialName;
+				float Opacity;
+				float Reflectivitiy;
+				float RefractiveIndex;
 			};
 
 
@@ -166,6 +170,12 @@ namespace TerraPGE
 					return mat;
 				}
 
+
+				TPGE_API void* LoadMaterial(std::string MaterialFilePath, std::string MtlName, std::string Prefix = "Assets\\")
+				{
+					return ::Material::LoadMaterialFile(MaterialFilePath, MtlName, Prefix);
+				}
+
 				TPGE_API void** GetAllLoadedMaterials()
 				{
 					return (void**)(::Material::LoadedMaterials.data());
@@ -192,7 +202,7 @@ namespace TerraPGE
 
 			TPGE_API size_t GetObjectCount(void* scene)
 			{
-				ExampleScene* exScene = static_cast<ExampleScene*>(scene);
+				MatXViewerScene* exScene = static_cast<MatXViewerScene*>(scene);
 				if (exScene)
 				{
 					return exScene->GetObjects()->size();
@@ -215,7 +225,7 @@ namespace TerraPGE
 
 			TPGE_API void* GetObjectAt(void* scene, __int32 index)
 			{
-				ExampleScene* exScene = static_cast<ExampleScene*>(scene);
+				MatXViewerScene* exScene = static_cast<MatXViewerScene*>(scene);
 				if (exScene)
 				{
 					const std::vector<TerraPGE::Renderable*>* objects = exScene->GetObjects();
@@ -223,17 +233,6 @@ namespace TerraPGE
 					{
 						return (*objects)[index];
 					}
-				}
-				return nullptr;
-			}
-
-
-			TPGE_API void* SpawnCubeAt(void* scene, float x, float y, float z)
-			{
-				ExampleScene* exScene = static_cast<ExampleScene*>(scene);
-				if (exScene)
-				{
-					return exScene->SpawnCubeAt(Vec3(x, y, z));
 				}
 				return nullptr;
 			}
@@ -340,7 +339,7 @@ TPGE_API void RunEngine(HWND WndHnd)
 	TerraPGE::Renderer::RenderingUtils::OpenConsole();
 #endif
 
-	ExampleScene* ExScene = new ExampleScene();
+	MatXViewerScene* ExScene = new MatXViewerScene();
 
 	TerraPGE::Run(Wnd, ExScene);
 }

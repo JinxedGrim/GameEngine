@@ -30,9 +30,29 @@ namespace TerraPGE::Renderer
 
 	namespace RenderingCore
 	{
+		__inline void SetPixelFrameBuffer(float* Dst, const int x, const int y, const int Width, const float R, const float G, const float B, const float Opacity)
+		{				
+			int index = ContIdx(x, y, Width) * 3;
+
+//			Dst[index++] = R;
+//			Dst[index++] = G;
+//			Dst[index] = B;
+
+			Dst[index] = R * Opacity + Dst[index] * (1.0f - Opacity);
+			index++;
+
+			Dst[index] = G * Opacity + Dst[index] * (1.0f - Opacity);
+			index++;
+
+			Dst[index] = B * Opacity + Dst[index] * (1.0f - Opacity);
+
+		}
+
+
 		__inline void SetPixelFrameBuffer(float* Dst, const int x, const int y, const int Width, const float R, const float G, const float B)
 		{
 			int index = ContIdx(x, y, Width) * 3;
+
 			Dst[index++] = R;
 			Dst[index++] = G;
 			Dst[index] = B;
@@ -449,9 +469,9 @@ namespace TerraPGE::Renderer
 
 		for (const Triangle& Tri : Object->mesh->Triangles)
 		{
-			Vec3 FaceNormal = Tri.GetTriangleFaceNormal(VertexData);
+			Vec3 FaceNormal = Tri.CalcTriangleFaceNormal(VertexData);
 
-			if (!RasterUtils::ShouldCulltriangle(Tri.GetTriangleCenter(VertexData), FaceNormal, Cam->GetWorldPosition()) || !DoCull) // backface culling
+			if (!RasterUtils::ShouldCulltriangle(Tri.CalcTriangleCenter(VertexData), FaceNormal, Cam->GetWorldPosition()) || !DoCull) // backface culling
 			{
 				ClipSpaceTris.push_back(Tri);
 			}
@@ -483,9 +503,9 @@ namespace TerraPGE::Renderer
 		for (Triangle& Tri : Object->mesh->Triangles)
 		{
 			//TODO Fix this whole damn thing calc normals at mesh gen or at vertex shade time fuck the rest
-			Vec3 FaceNormal = Tri.GetTriangleFaceNormal(VertexData);
+			Vec3 FaceNormal = Tri.CalcTriangleFaceNormal(VertexData);
 
-			if (!RasterUtils::ShouldCulltriangle(Tri.GetTriangleCenter(VertexData), FaceNormal, Cam->GetWorldPosition()) || !DoCull) // backface culling
+			if (!RasterUtils::ShouldCulltriangle(Tri.CalcTriangleCenter(VertexData), FaceNormal, Cam->GetWorldPosition()) || !DoCull) // backface culling
 			{
 				ClipSpaceTris.push_back(Tri);
 			}
@@ -526,8 +546,6 @@ namespace TerraPGE::Renderer
 		Vec3 uvw0 = ScreenSpaceTri->GetTextureCoords(InputVertexData, 0).AsVec3();
 		Vec3 uvw1 = ScreenSpaceTri->GetTextureCoords(InputVertexData, 1).AsVec3();
 		Vec3 uvw2 = ScreenSpaceTri->GetTextureCoords(InputVertexData, 2).AsVec3();
-
-		Vec3 FaceNormal = ScreenSpaceTri->GetTriangleFaceNormal(InputVertexData);
 
 		Vec3 n0 = ScreenSpaceTri->GetNormals(InputVertexData, 0), n1 = ScreenSpaceTri->GetNormals(InputVertexData, 1), n2 = ScreenSpaceTri->GetNormals(InputVertexData, 2);
 
@@ -637,6 +655,7 @@ namespace TerraPGE::Renderer
 					FragArgs->FragPos.y = Interp.PerspectiveCorrectInterpolate(world0.y, world1.y, world2.y);
 					FragArgs->FragPos.z = Interp.PerspectiveCorrectInterpolate(world0.z, world1.z, world2.z);
 
+					// possibly sample normals (maybe smaple earlier in 
 					FragArgs->FragNormal.x = Interp.PerspectiveCorrectInterpolate(n0.x, n1.x, n2.x);
 					FragArgs->FragNormal.y = Interp.PerspectiveCorrectInterpolate(n0.y, n1.y, n2.y);
 					FragArgs->FragNormal.z = Interp.PerspectiveCorrectInterpolate(n0.z, n1.z, n2.z);
@@ -651,15 +670,15 @@ namespace TerraPGE::Renderer
 					FragArgs->TexColor = Vec3(1.0f, 1.0f, 1.0f); // default white (no effect)
 					FragArgs->TexColor *= (RenderMaterial->DiffuseMap != nullptr) ? RenderMaterial->DiffuseMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
 
-					FragArgs->SampledEmissive = Vec3(0.0f, 0.0f, 0.0f); // default black (no effect)
-					FragArgs->SampledEmissive *= (RenderMaterial->EmissiveMap != nullptr) ? RenderMaterial->EmissiveMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(1.0f, 1.0f, 1.0f);
+					FragArgs->SampledEmissive = Vec3(1.0f, 1.0f, 1.0f); // default black (no effect)
+					FragArgs->SampledEmissive *= (RenderMaterial->EmissiveMap != nullptr) ? RenderMaterial->EmissiveMap->GetPixelColor(FragArgs->UVW.u, 1.0f - FragArgs->UVW.v).GetRGB() : Vec3(0.0f, 0.0f, 0.0f);
 
 					
 
 					if (false)
 					{
 						Vec3 Color = RasterUtils::MapInterpedVec3ToColor(world0, world1, world2, FragArgs->FragPos);
-						Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, Color.x, Color.y, Color.z);
+						Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, Color.x, Color.y, Color.z, RenderMaterial->Opacity);
 						continue;
 					}
 
@@ -727,7 +746,7 @@ namespace TerraPGE::Renderer
 						FragArgs->FragColor.B = std::clamp<float>(FragArgs->FragColor.B, 0.0f, 1.0f);
 					}
 
-					Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragArgs->FragColor.R, FragArgs->FragColor.G, FragArgs->FragColor.B);
+					Renderer::RenderingCore::SetPixelFrameBuffer(FrameBuffer, x, y, ScreenWidth, FragArgs->FragColor.R, FragArgs->FragColor.G, FragArgs->FragColor.B, RenderMaterial->Opacity);
 				}
 
 			}

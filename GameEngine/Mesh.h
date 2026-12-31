@@ -12,7 +12,9 @@ struct VertexBuffer
 	std::vector<float> Vertices;
 	std::vector<float> VertexNormals;
 	std::vector<float> TexCoords;
-
+	std::vector<float> Tangents;
+	std::vector<float> BiTangents;
+	std::vector<float> TangentSigns;
 
 	__inline const Vec3& GetVertex(const size_t& index) const
 	{
@@ -402,6 +404,9 @@ struct TransformedVertexBuffer
 {
 	std::vector<float> Vertices;
 	std::vector<float> VertexNormals;
+	std::vector<float> Tangents;
+	std::vector<float> BiTangents;
+	std::vector<float> TangentSigns;
 	std::vector<float> TexCoords;
 	std::vector<float> WorldSpaceVerts;
 	std::vector<float> ReciprocalW;
@@ -1175,11 +1180,20 @@ struct TransformedVertexBuffer
 		if (ReciprocalW.size() != Source.ReciprocalW.size())
 			ReciprocalW.resize(Source.ReciprocalW.size());
 
+		if (Tangents.size() != Source.Tangents.size())
+			Tangents.resize(Source.Tangents.size());
+
+		if (TangentSigns.size() != Source.TangentSigns.size())
+			TangentSigns.resize(Source.TangentSigns.size());
+
 		memcpy(Vertices.data(), Source.Vertices.data(), Vertices.size() * sizeof(float));
 		memcpy(VertexNormals.data(), Source.VertexNormals.data(), VertexNormals.size() * sizeof(float));
 		memcpy(TexCoords.data(), Source.TexCoords.data(), TexCoords.size() * sizeof(float));
 		memcpy(WorldSpaceVerts.data(), Source.WorldSpaceVerts.data(), WorldSpaceVerts.size() * sizeof(float));
 		memcpy(ReciprocalW.data(), Source.ReciprocalW.data(), ReciprocalW.size() * sizeof(float));
+		memcpy(Tangents.data(), Source.Tangents.data(), Tangents.size() * sizeof(float));
+		memcpy(TangentSigns.data(), Source.TangentSigns.data(), TangentSigns.size() * sizeof(float));
+
 	}
 
 
@@ -1285,6 +1299,19 @@ struct Triangle
 		};
 	};
 
+
+	union
+	{
+		struct
+		{
+			uint32_t Tan1, Tan2, Tan3;
+		};
+
+		uint32_t TangentIndices[3] = {
+			InvalidIndex, InvalidIndex, InvalidIndex
+		};
+	};
+
 	Triangle()
 	{
 		V1 = V2 = V3 = InvalidIndex;
@@ -1361,7 +1388,7 @@ struct Triangle
 	}
 
 
-	Vec3 GetTriangleFaceNormal(const TransformedVertexBuffer& Source) const
+	Vec3 CalcTriangleFaceNormal(const TransformedVertexBuffer& Source) const
 	{
 		Vec3 A = Source.GetVertex(this->V1).GetVec3();
 		Vec3 B = Source.GetVertex(this->V2).GetVec3();
@@ -1374,7 +1401,7 @@ struct Triangle
 	}
 
 
-	Vec3 GetTriangleFaceNormal(const TransformedVertexBuffer* Source) const
+	Vec3 CalcTriangleFaceNormal(const TransformedVertexBuffer* Source) const
 	{
 		Vec3 A = Source->GetVertex(this->V1).GetVec3();
 		Vec3 B = Source->GetVertex(this->V2).GetVec3();
@@ -1387,14 +1414,78 @@ struct Triangle
 	}
 
 
-
-	Vec3 GetTriangleCenter(const TransformedVertexBuffer& Source) const
+	Vec3 CalcTriangleCenter(const TransformedVertexBuffer& Source) const
 	{
 		Vec3 A = Source.GetVertex(this->V1).GetVec3();
 		Vec3 B = Source.GetVertex(this->V2).GetVec3();
 		Vec3 C = Source.GetVertex(this->V3).GetVec3();
 
 		return (A + B + C) / 3.0f;
+	}
+
+
+	void CalcTriangleTangent(const TransformedVertexBuffer* Source, Vec3& Tangent, Vec3& BiTangent) const 
+	{
+		Vec3 A = Source->GetVertex(this->V1).GetVec3();
+		Vec3 B = Source->GetVertex(this->V2).GetVec3();
+		Vec3 C = Source->GetVertex(this->V3).GetVec3();
+
+		TextureCoords X = Source->GetTextureCoord(this->T1);
+		TextureCoords Y = Source->GetTextureCoord(this->T2);
+		TextureCoords Z = Source->GetTextureCoord(this->T3);
+
+		Vec3 Edge1 = B - A;
+		Vec3 Edge2 = C - A;
+
+		TextureCoords DeltaUV1 = Y - X;
+		TextureCoords DeltaUV2 = Z - X;
+
+		float Denominator =
+			DeltaUV1.u * DeltaUV2.v -
+			DeltaUV1.v * DeltaUV2.u;
+
+		if (fabsf(Denominator) > 0.000001f)
+		{
+			float Reciprocal = 1.0f / Denominator;
+
+			Tangent =
+				(Edge1 * DeltaUV2.v - Edge2 * DeltaUV1.v) * Reciprocal;
+
+			BiTangent =
+				(Edge2 * DeltaUV1.u - Edge1 * DeltaUV2.u) * Reciprocal;
+		}
+	}
+
+	void CalcTriangleTangent(const VertexBuffer* Source, Vec3& Tangent, Vec3& BiTangent) const
+	{
+		Vec3 A = Source->GetVertex(this->V1);
+		Vec3 B = Source->GetVertex(this->V2);
+		Vec3 C = Source->GetVertex(this->V3);
+
+		TextureCoords X = Source->GetTextureCoord(this->T1);
+		TextureCoords Y = Source->GetTextureCoord(this->T2);
+		TextureCoords Z = Source->GetTextureCoord(this->T3);
+
+		Vec3 Edge1 = B - A;
+		Vec3 Edge2 = C - A;
+
+		TextureCoords DeltaUV1 = Y - X;
+		TextureCoords DeltaUV2 = Z - X;
+
+		float Denominator =
+			DeltaUV1.u * DeltaUV2.v -
+			DeltaUV1.v * DeltaUV2.u;
+
+		if (fabsf(Denominator) > 0.000001f)
+		{
+			float Reciprocal = 1.0f / Denominator;
+
+			Tangent =
+				(Edge1 * DeltaUV2.v - Edge2 * DeltaUV1.v) * Reciprocal;
+
+			BiTangent =
+				(Edge2 * DeltaUV1.u - Edge1 * DeltaUV2.u) * Reciprocal;
+		}
 	}
 
 
@@ -1566,8 +1657,6 @@ struct TriangleGeometry
 };
 
 
-
-
 struct ObjectFileCommand
 {
 	std::string Command = "";
@@ -1584,12 +1673,24 @@ public:
 
 	std::string MtlLibFn = "";
 
-
-	ObjectFileLoader(std::string File)
+	ObjectFileLoader()
 	{
-		this->FilePath = File;
+
+	}
+
+	ObjectFileLoader(std::string FilePath)
+	{
+		this->FilePath = FilePath;
 
 		this->Load(this->FilePath);
+	}
+
+	bool IsLoaded()
+	{
+		if (!this->ifs.is_open())
+			return false;
+
+		return true;
 	}
 
 	bool Load(std::string FilePath)
@@ -1637,6 +1738,42 @@ struct SubMesh
 };
 
 
+
+// Hash map for tangent combinations
+
+struct TangentKey
+{
+	uint32_t VertexIndex;
+	uint32_t NormalIndex;
+	uint32_t TexCoordIndex;
+
+	bool operator==(const TangentKey& Other) const
+	{
+		return VertexIndex == Other.VertexIndex &&
+			NormalIndex == Other.NormalIndex &&
+			TexCoordIndex == Other.TexCoordIndex;
+	}
+};
+
+
+struct TangentKeyHash
+{
+	size_t operator()(const TangentKey& Key) const
+	{
+		size_t Hash = std::hash<uint32_t>{}(Key.VertexIndex);
+
+		Hash ^= std::hash<uint32_t>{}(Key.NormalIndex) +
+			0x9e3779b9 + (Hash << 6) + (Hash >> 2);
+
+		Hash ^= std::hash<uint32_t>{}(Key.TexCoordIndex) +
+			0x9e3779b9 + (Hash << 6) + (Hash >> 2);
+
+		return Hash;
+	}
+};
+
+
+
 class Mesh
 {
 public:
@@ -1682,13 +1819,13 @@ public:
 		SubMeshes.push_back(sub);
 
 		// Generate missing normals, finish submesh and counts.
-		FinalizeMesh();
+		FinalizeMesh(&_VertBuffer);
 	}
 
 
-	Mesh(std::string Fn)
+	Mesh(std::string Fn, std::string Prefix = "Assets\\")
 	{
-		this->LoadMesh(Fn);
+		this->LoadMesh(Fn, Prefix);
 	}
 
 
@@ -1843,7 +1980,71 @@ public:
 	}
 
 
-	void FinalizeMesh()
+	void CalculateTangents(VertexBuffer* Source)
+	{
+		std::unordered_map<TangentKey, uint32_t, TangentKeyHash> TangentLookup;
+
+		Source->Tangents.clear();
+		Source->BiTangents.clear();
+		Source->TangentSigns.clear();
+
+		for (Triangle& Tri : Triangles)
+		{
+			Vec3 Tangent;
+			Vec3 BiTangent;
+
+			Tri.CalcTriangleTangent(Source, Tangent, BiTangent);
+
+			for (int i = 0; i < 3; i++)
+			{
+				TangentKey Key =
+				{
+					Tri.VertexIndices[i],
+					Tri.NormalIndices[i],
+					Tri.TextureIndices[i]
+				};
+
+				auto It = TangentLookup.find(Key);
+
+				uint32_t TangentIndex;
+
+				if (It == TangentLookup.end())
+				{
+					TangentIndex = static_cast<uint32_t>(
+						Source->Tangents.size() / 3
+						);
+
+					TangentLookup.emplace(Key, TangentIndex);
+
+					// Initialize new tangent entry.
+					for (int j = 0; j < 3; j++)
+					{
+						Source->Tangents.push_back(0.0f);
+						Source->BiTangents.push_back(0.0f);
+					}
+
+					Source->TangentSigns.push_back(0.0f);
+				}
+				else
+				{
+					TangentIndex = It->second;
+				}
+
+				Tri.TangentIndices[i] = TangentIndex;
+
+				Source->Tangents[TangentIndex * 3] += Tangent.x;
+				Source->Tangents[TangentIndex * 3 + 1] += Tangent.y;
+				Source->Tangents[TangentIndex * 3 + 2] += Tangent.z;
+
+				Source->BiTangents[TangentIndex * 3] += BiTangent.x;
+				Source->BiTangents[TangentIndex * 3 + 1] += BiTangent.y;
+				Source->BiTangents[TangentIndex * 3 + 2] += BiTangent.z;
+			}
+		}
+	}
+
+
+	void FinalizeMesh(VertexBuffer* Source)
 	{
 		TerraPGE::Core::LogInfo("[Mesh]", "Finished Loading");
 
@@ -1859,6 +2060,8 @@ public:
 
 		if (!Triangles.empty() && !HasValidNormals())
 			CalculateFaceNormals();
+
+		//this->CalculateTangents(Source);
 
 		VertexCount = static_cast<int>(_VertBuffer.Vertices.size() / 3);
 		TriangleCount = static_cast<int>(Triangles.size());
@@ -1897,6 +2100,13 @@ public:
 		TerraPGE::Core::LogInfo("[MATERIAL]", "Loading Mesh: " + Prefix + FnPath);
 
 		ObjectFileLoader ObjLoader(Prefix + FnPath);
+
+		if (!ObjLoader.IsLoaded())
+		{
+			TerraPGE::Core::LogWarning("[MATERIAL]", "Failed to load Mesh: " + Prefix + FnPath);
+			return false;
+		}
+
 		ObjectFileCommand cmd = ObjLoader.ParseLine();
 
 		while (cmd.Command != "")
@@ -1938,15 +2148,6 @@ public:
 			{
 				TextureCoords TexCoord;
 				SS >> TexCoord.u >> TexCoord.v;
-
-//				if (std::fabs(TexCoord.u) > 1.0f)
-//				{
-//					TexCoord.u = std::fabs(fmod(TexCoord.u, 1.0f));
-//				}
-//				if (std::fabs(TexCoord.v) > 1.0f)
-//				{
-//					TexCoord.v = std::fabs(fmod(TexCoord.v, 1.0f));
-//				}
 
 				_VertBuffer.TexCoords.push_back(TexCoord.u);
 				_VertBuffer.TexCoords.push_back(TexCoord.v);
@@ -2019,7 +2220,7 @@ public:
 		this->SubMeshes.back().Length = this->Triangles.size() - this->SubMeshes.back().StartIndex;
 		MeshName = std::filesystem::path(FnPath).stem().string();
 
-		FinalizeMesh();
+		FinalizeMesh(&this->_VertBuffer);
 
 		return true;
 	}

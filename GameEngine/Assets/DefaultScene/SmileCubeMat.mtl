@@ -23,3 +23,6 @@ Es 0.000000
 AO 1.000000
 
 # Texture Maps
+map_Kd Test.bmp
+map_Bump Test-normal.bmp
+map_Ke Test-emissive.bmp

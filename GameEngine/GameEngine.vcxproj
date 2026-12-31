@@ -275,6 +275,7 @@
     <ClInclude Include="Lighting.h" />
     <ClInclude Include="Materials.h" />
     <ClInclude Include="MatrixMath.h" />
+    <ClInclude Include="MatXViewerScene.h" />
     <ClInclude Include="Mesh.h" />
     <ClInclude Include="ObjectTransform.h" />
     <ClInclude Include="ParrallelPP.h" />

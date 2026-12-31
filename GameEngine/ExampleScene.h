@@ -41,6 +41,7 @@ class ExampleScene : public TerraPGE::Scene
 	std::thread SettingsTh;
 	Texture* Txt = nullptr;
 	Texture* TxtN = nullptr;
+	Texture* TxtE = nullptr;
 
 	public:
 
@@ -62,7 +63,7 @@ class ExampleScene : public TerraPGE::Scene
 		Vec3 InitialVelocity = Vec3(4.0f, 1.5f, 0.0f);
 		this->LightSrcPos = { 0, 50, -10 };
 		this->MainCamera = DEBUG_NEW Camera(Vec3(0, 3, 0), (float)((float)TerraPGE::Renderer::sy / (float)TerraPGE::Renderer::sx));
-		this->SkyboxToRender = Skybox::Create(this->MainCamera, CubeMap::LoadCubemapFromDirectory("Skybox_Sky\\"));
+		this->SkyboxToRender = Skybox::Create(this->MainCamera, CubeMap::LoadCubemapFromDirectory("Skybox_Sky_HD\\"));
 		Vec3 SunDir = ((Skybox*)this->SkyboxToRender)->SampleForSunDirection();
 
 		Dl = DirectionalLight(SunDir, 50.0f);
@@ -75,16 +76,8 @@ class ExampleScene : public TerraPGE::Scene
 
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
-		this->Txt = Texture::Create("DefaultScene\\Test.bmp");
-		this->TxtN = Texture::Create("DefaultScene\\Test-normal.bmp");
-		this->AK47 = DEBUG_NEW Mesh("AK47.obj");
-		this->Plane = DEBUG_NEW Mesh("DefaultScene\\FlatTerrain.obj");
-		this->WorldBlockMat = Material::CreateMaterial(SoftUnlitMatAmbient, SoftUnlitMatDiffuse, SoftUnlitMatSpecular, 32.0f, "Unlit");
-		this->CubeMat = Material::CreateMaterial(SoftUnlitMatAmbient, SoftUnlitMatDiffuse, SoftUnlitMatSpecular, 32.0f, "SmileCubemat");
-		CubeMat->AddTexture(Txt);
-		CubeMat->AddNormalMap(TxtN);
-		Material::SaveAsMtl(this->CubeMat, "SmileCubeMat.mtl");
-
+		this->Plane = DEBUG_NEW Mesh("FlatTerrain.obj", "Assets\\DefaultScene\\");
+		this->CubeMat = Material::LoadMaterialFile("SmileCubeMat.mtl", "SmileCubemat", "Assets\\DefaultScene\\");
 		this->CubeMsh = DEBUG_NEW PrimitiveMeshes::Cube(1, 1, 1, CubeMat);
 		this->CubeMesh2 = DEBUG_NEW PrimitiveMeshes::Cube(1, 1, 1, WorldBlockMat);
 		this->LoadingMode++;
@@ -99,7 +92,7 @@ class ExampleScene : public TerraPGE::Scene
 		CubeRender = DEBUG_NEW TerraPGE::Renderable(CubeMsh, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 5.f, -4.0f), TerraPGE::EngineShaders::DefaultShader);
 		CubeRender->collider.PhysicsEnabled = false;
 		Ak47Render = DEBUG_NEW TerraPGE::Renderable(CubeMesh2, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 6.f, 4.0f), TerraPGE::EngineShaders::DefaultShader);
-		PlaneRender = DEBUG_NEW TerraPGE::Renderable(Plane, Vec3(2.0f, 1.0f, 2.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, 0.0f), TerraPGE::EngineShaders::DebugShaders::Shader_BarryCoords);
+		PlaneRender = DEBUG_NEW TerraPGE::Renderable(Plane, Vec3(2.0f, 1.0f, 2.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, 0.0f), TerraPGE::EngineShaders::DefaultShader);
 		//TerraPGE::EngineShaders::Shader_Frag_Phong         Shader_Texture_Only
 		AABBColliderParams params = Collider::CalculateAABB(Ak47Render->mesh);
 		Ak47Render->AddAABBCollider(params, 1.0f, 0.2f, DEFAULT_LAYER, COLLISION_MASK_EVERYTHING, InitialVelocity);
@@ -115,7 +108,7 @@ class ExampleScene : public TerraPGE::Scene
 		this->SlRender = DEBUG_NEW TerraPGE::Renderable(&(sl.LightMesh), Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), sl.Transform.GetLocalPosition(), TerraPGE::EngineShaders::Shader_Frag_Phong_Shadows, ShaderTypes::SHADER_FRAGMENT);
 		SettingsTh = std::thread(ExampleScene::Settings, this);
 
-		this->SkyboxToRender = nullptr;
+		//this->SkyboxToRender = nullptr;
 
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
@@ -528,7 +521,7 @@ class ExampleScene : public TerraPGE::Scene
 		HandleInput(Wnd, ElapsedTime);
 
 		this->AddToRenderQueue(CubeRender);
-		this->AddToRenderQueue(PlaneRender);
+		//this->AddToRenderQueue(PlaneRender);
 		//this->AddToRenderQueue(Ak47Render);
 
 		//for (TerraPGE::Renderable* Block : WorldCubes)
@@ -536,7 +529,7 @@ class ExampleScene : public TerraPGE::Scene
 		//	this->AddToRenderQueue(Block);
 		//}
 		//this->sl.LightMesh = this->SlRender->mesh;
-		this->AddLight(&sl);
+		this->AddLight(&Dl);
 
 		HoveredRend = GetHoveredObj(this->GetObjects());
 	}
