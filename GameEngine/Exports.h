@@ -124,9 +124,6 @@ namespace TerraPGE
 				void* NormalMap;
 
 				char* MaterialName;
-				float Opacity;
-				float Reflectivitiy;
-				float RefractiveIndex;
 			};
 
 

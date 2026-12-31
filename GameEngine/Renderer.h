@@ -285,6 +285,10 @@ namespace TerraPGE::Renderer
 		{
 			Renderer::RenderingUtils::Profiler::UpdateSystemInfo();
 			std::stringstream msg;
+
+			char Path[MAX_PATH];
+			GetCurrentDirectoryA(MAX_PATH, Path);
+			Core::LogInfo("[RENDERER]", "CWD: " + std::string(Path));
 			Core::LogInfo("[RENDERER]", "Initializing Rendering Backend");
 			msg << "[CPU] Name: " << Renderer::RenderingUtils::Profiler::CpuName << std::endl << "[CPU] Cores: " << Renderer::CpuCores << std::endl << "[CPU] " << Renderer::SimdInfo.GetSupportString();
 			Core::LogInfo("[RENDERER]", msg.str());

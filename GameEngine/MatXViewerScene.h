@@ -7,7 +7,7 @@ class MatXViewerScene : public TerraPGE::Scene
 	Mesh* CubeMsh = nullptr;
 	Mesh* SphereMesh = nullptr;
 
-	Material* CubeMat = nullptr;
+	Material* Mat = nullptr;
 
 	Vec3 LightSrcPos = Vec3();
 	Vec3 PointLightPos = Vec3();
@@ -17,9 +17,7 @@ class MatXViewerScene : public TerraPGE::Scene
 
 	CubeMap* Sky = nullptr;
 
-	Material* WorldBlockMat = nullptr;
-
-	bool ShowStrs = true;
+	bool ShowStrs = false;
 	int CurrMesh = 0;
 	bool IsFullScreen = true;
 
@@ -31,11 +29,7 @@ class MatXViewerScene : public TerraPGE::Scene
 
 	int DebugMenuTab = 0;
 	int LoadingMode = 0;
-	bool Paused = false;
 	bool LockCamera = false;
-
-	bool EndSettings = false;
-	std::thread SettingsTh;
 
 	public:
 
@@ -47,10 +41,9 @@ class MatXViewerScene : public TerraPGE::Scene
 
 	void BeginScene(WndCreator& Wnd) override
 	{
-		//Vec3 Dir = -(LightSrcPos.GetDirectionToVector(Vec3(0.0f, 0.0f, 0.0f)).Normalized());
 		Vec3 InitialVelocity = Vec3(4.0f, 1.5f, 0.0f);
 		this->LightSrcPos = { 0, 50, -10 };
-		this->SkyboxToRender = Skybox::Create(this->MainCamera, CubeMap::LoadCubemapFromDirectory("Skybox_Sky_HD\\"));
+		this->SkyboxToRender = Skybox::Create(this->MainCamera, CubeMap::LoadCubemapFromDirectory("Skybox_Sky\\"));
 		Vec3 SunDir = ((Skybox*)this->SkyboxToRender)->SampleForSunDirection();
 
 		Dl = DirectionalLight(SunDir, 50.0f);
@@ -64,9 +57,9 @@ class MatXViewerScene : public TerraPGE::Scene
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
 		this->Plane = DEBUG_NEW Mesh("FlatTerrain.obj", "Assets\\DefaultScene\\");
-		this->CubeMat = Material::LoadMaterialFile("SmileCubeMat.mtl", "SmileCubemat", "Assets\\DefaultScene\\");
-		this->CubeMsh = DEBUG_NEW PrimitiveMeshes::Cube(1, 1, 1, CubeMat);
-		this->SphereMesh = DEBUG_NEW PrimitiveMeshes::Sphere(1, 32, 32, CubeMat);
+		this->Mat = Material::LoadMaterialFile("SmileCubeMat.mtl", "SmileCubemat", "Assets\\DefaultScene\\");
+		this->CubeMsh = DEBUG_NEW PrimitiveMeshes::Cube(1, 1, 1, Mat);
+		this->SphereMesh = DEBUG_NEW PrimitiveMeshes::Sphere(1, 32, 32, Mat);
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
 
@@ -78,20 +71,8 @@ class MatXViewerScene : public TerraPGE::Scene
 		this->LoadingMode++;
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
 		CubeRender = DEBUG_NEW TerraPGE::Renderable(CubeMsh, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 5.f, -2.0f), TerraPGE::EngineShaders::DefaultShader);
-		CubeRender->collider.PhysicsEnabled = false;
 		PlaneRender = DEBUG_NEW TerraPGE::Renderable(Plane, Vec3(2.0f, 1.0f, 2.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 0.0f, 0.0f), TerraPGE::EngineShaders::DefaultShader);
 		SphereRender = DEBUG_NEW TerraPGE::Renderable(SphereMesh, Vec3(1.0f, 1.0f, 1.0f), Vec3(0.0f, 0.0f, 0.0f), Vec3(-2.0f, 5.f, -2.0f), TerraPGE::EngineShaders::DefaultShader);
-
-		//TerraPGE::EngineShaders::Shader_Frag_Phong         Shader_Texture_Only
-		AABBColliderParams params = Collider::CalculateAABB(CubeRender->mesh);
-		CubeRender->AddAABBCollider(params, 1.0f, 0.2f, DEFAULT_LAYER, COLLISION_MASK_EVERYTHING, InitialVelocity);
-		CubeRender->collider.body.KineticFriction = ICE_KINETIC_FRICTION;
-		CubeRender->collider.body.restitution = 0.35f;
-
-		params = Collider::CalculateAABB(PlaneRender->mesh);
-		PlaneRender->AddAABBCollider(params, 1000.0f, 0.1f);
-		PlaneRender->collider.body.KineticFriction = ICE_KINETIC_FRICTION;
-		PlaneRender->collider.PhysicsEnabled = false;
 
 		//this->SkyboxToRender = nullptr;
 
@@ -99,19 +80,6 @@ class MatXViewerScene : public TerraPGE::Scene
 		TerraPGE::UpdateLoadingScreen(Wnd, this);
 
 		sl.Render = true;
-
-		//for (int x = 0; x < 20; x++) 
-		//{
-		//	for (int z = 0; z < 20; z++) 
-		//	{
-		//		for (int y = 0; y <= 0; y++) 
-		//		{
-		//			TerraPGE::Renderable* Block = SpawnCubeAt(Vec3(x,y,z));
-		//			Block->mesh->ForceMatInfo(CubeMat);
-		//			WorldCubes.push_back(Block);
-		//		}
-		//	}
-		//}
 	}
 
 
@@ -415,16 +383,6 @@ class MatXViewerScene : public TerraPGE::Scene
 			MainCamera->SetAspectRatio((float)((float)TerraPGE::Renderer::sy / (float)TerraPGE::Renderer::sx));
 		}
 
-		if (Wnd.Input.IsKeyPressed(Inputs::Esc))
-		{
-			this->Paused = !Paused;
-			TerraPGE::Renderer::LockCursor = !Paused;
-			LockCamera = Paused;
-			TerraPGE::Renderer::CursorShow = !TerraPGE::Renderer::CursorShow;
-			TerraPGE::Core::UpdateMouseIn = !TerraPGE::Core::UpdateMouseIn;
-			TerraPGE::DoPhysics = !Paused;
-		}
-
 		if (Wnd.Input.IsKeyPressed(Inputs::HOME))
 		{
 			//LockCamera = !LockCamera;
@@ -640,33 +598,7 @@ class MatXViewerScene : public TerraPGE::Scene
 			}
 		}
 
-		if (this->Paused)
-		{
-			const static std::string PauseTitle = "Paused";
-			std::stringstream str;
-			str << PauseTitle;
-			TerraPGE::Renderer::RenderingCore::RenderFormattedText(TerraPGE::Renderer::sx / 2, TerraPGE::Renderer::sy / 2, str.str(), RGB(255, 255, 255));
-		}
-
 		const static int rightSideGap = 250;
-
-		if (HoveredRend != nullptr)
-		{
-			std::stringstream str;
-
-			str << "Object Debug Menu:  " << HoveredRend->mesh->MeshName << "\n";
-			str << "Use (MouseWheel) to change menu\n";
-
-			//TerraPGE::Renderer::sx - rightSideGap, 80,
-
-			str << "ShaderType: " << (int)HoveredRend->SHADER_TYPE << "\n";
-			str << "Physics Enabled: " << HoveredRend->collider.PhysicsEnabled << "\n";
-
-			if (HoveredRend->collider.PhysicsEnabled)
-				str << "Velocity: {" << HoveredRend->collider.body.Velocity << "}";
-
-			TerraPGE::Renderer::RenderingCore::RenderFormattedText(20, 300, str.str(), RGB(255, 0, 0));
-		}
 
 	}
 };

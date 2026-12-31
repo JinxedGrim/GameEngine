@@ -2452,12 +2452,12 @@ namespace PrimitiveMeshes
 
 					if (lat > 0)
 					{
-						AddTriangle(current, below, next);
+						AddTriangle(current, next, below);
 					}
 
 					if (lat < LatitudeSegments - 1)
 					{
-						AddTriangle(next, below, belowNext);
+						AddTriangle(next, belowNext, below);
 					}
 				}
 			}
