@@ -254,6 +254,12 @@ namespace TerraPGE
 				info.SpecularColor = mat->SpecularColor;
 				info.EmissiveColor = mat->EmissiveColor;
 				info.EmissiveStrength = mat->EmissiveStrength;
+				info.Shininess = mat->Shininess;
+				info.Reflectivity = mat->Reflectivity;	
+				info.AO = mat->AO;
+				info.Opacity = mat->Opacity;
+				info.RefractiveIndex = mat->RefractiveIndex;
+
 
 				if(mat->DiffuseMap)
 					info.DiffuseMap = mat->DiffuseMap;
